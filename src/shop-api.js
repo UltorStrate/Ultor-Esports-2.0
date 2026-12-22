@@ -419,6 +419,11 @@ function validateProduct(body, partial = false) {
     return "Ungültiger Produktstatus.";
   }
 
+  if (body.fulfillment_type !== undefined &&
+      !["manual", "printful"].includes(body.fulfillment_type)) {
+    return "Ungültige Fulfillment-Art. Erlaubt sind manual oder printful.";
+  }
+
   return null;
 }
 
@@ -442,9 +447,9 @@ async function createProduct(request, env, current) {
       INSERT INTO shop_products (
         id, name, slug, short_description, description,
         price_cents, compare_at_price_cents, currency,
-        status, is_featured, sort_order, created_by, updated_by
+        status, is_featured, sort_order, created_by, updated_by, fulfillment_type
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)
     `).bind(
       id,
       body.name.trim(),
@@ -457,7 +462,8 @@ async function createProduct(request, env, current) {
       body.is_featured ? 1 : 0,
       body.sort_order ?? 0,
       current.user.id,
-      current.user.id
+      current.user.id,
+      body.fulfillment_type || "manual"
     ).run();
   } catch (error) {
     if (error.message?.includes("UNIQUE")) {
@@ -516,6 +522,7 @@ async function updateProduct(request, env, current, id) {
         price_cents = ?,
         compare_at_price_cents = ?,
         currency = ?,
+        fulfillment_type = ?,
         status = ?,
         published_at = CASE
           WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP)
@@ -540,6 +547,7 @@ async function updateProduct(request, env, current, id) {
         ? body.compare_at_price_cents
         : existing.compare_at_price_cents,
       body.currency || existing.currency,
+      body.fulfillment_type || existing.fulfillment_type || "manual",
       body.status || existing.status,
       body.status || existing.status,
       body.is_featured !== undefined
@@ -1359,9 +1367,9 @@ async function handlePrintfulApi(request, env, current, path, method) {
       INSERT INTO shop_products (
         id, name, slug, short_description, description,
         price_cents, compare_at_price_cents, currency,
-        status, is_featured, sort_order, created_by, updated_by
+        status, is_featured, sort_order, created_by, updated_by, fulfillment_type
       )
-      VALUES (?, ?, ?, ?, ?, ?, NULL, 'EUR', 'draft', 0, 0, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, 'EUR', 'draft', 0, 0, ?, ?, 'printful')
     `).bind(
       productId,
       productName,
