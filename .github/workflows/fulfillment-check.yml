@@ -24,3 +24,12 @@ jobs:
           python-version: '3.12'
       - name: Check fulfillment migrations
         run: python scripts/check-fulfillment-migrations.py
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/checkout-api.js
+          node --check src/orders-api.js
+          node --check src/shop-api.js
+          node --check src/worker.js
+          node --check admin/orders-admin.js
+          node --check admin/admin.js
+          node --check shop/shop.js
