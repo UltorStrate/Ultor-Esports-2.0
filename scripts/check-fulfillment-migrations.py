@@ -33,6 +33,7 @@ db.execute(
 for name in (
     "0007_shop_product_fulfillment_type.sql",
     "0008_shop_fulfillment_item_assignment_unique.sql",
+    "0009_shop_inventory_reservations.sql",
 ):
     db.executescript((ROOT / "migrations" / name).read_text(encoding="utf-8"))
 
@@ -60,6 +61,42 @@ except sqlite3.IntegrityError:
     pass
 else:
     raise AssertionError("Unique fulfillment assignment constraint did not reject duplicate")
+
+
+# Inventory reservations are atomic with order-item creation.
+db.execute("INSERT INTO shop_products(id,name,slug) VALUES ('stock-product','Stock','stock')")
+db.execute("""INSERT INTO shop_product_variants
+  (id,product_id,variant_name,stock_quantity,track_inventory)
+  VALUES ('stock-variant','stock-product','M',5,1)""")
+db.execute("""INSERT INTO shop_orders(
+  id,order_number,customer_email,customer_name,subtotal_cents,total_cents,
+  shipping_name,shipping_address1,shipping_city,shipping_postal_code,shipping_country_code
+) VALUES ('stock-order','ULT-STOCK-1','stock@example.com','Stock',100,100,
+          'Stock','Street 1','Bonn','53111','DE')""")
+db.execute("""INSERT INTO shop_order_items
+  (id,order_id,shop_product_id,shop_variant_id,product_name,quantity,unit_price_cents,line_total_cents)
+  VALUES ('stock-item','stock-order','stock-product','stock-variant','Stock',3,100,300)""")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 2
+
+db.execute("""INSERT INTO shop_orders(
+  id,order_number,customer_email,customer_name,subtotal_cents,total_cents,
+  shipping_name,shipping_address1,shipping_city,shipping_postal_code,shipping_country_code
+) VALUES ('stock-order-2','ULT-STOCK-2','stock2@example.com','Stock',100,100,
+          'Stock','Street 1','Bonn','53111','DE')""")
+try:
+    db.execute("""INSERT INTO shop_order_items
+      (id,order_id,shop_product_id,shop_variant_id,product_name,quantity,unit_price_cents,line_total_cents)
+      VALUES ('stock-item-2','stock-order-2','stock-product','stock-variant','Stock',3,100,300)""")
+except sqlite3.IntegrityError as exc:
+    assert "SHOP_INSUFFICIENT_STOCK" in str(exc)
+else:
+    raise AssertionError("Insufficient inventory was not rejected")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 2
+
+db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
+db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
 
 db.execute("DELETE FROM shop_orders WHERE id='order-1'")
 assert db.execute("SELECT COUNT(*) FROM shop_fulfillment_orders").fetchone()[0] == 0
