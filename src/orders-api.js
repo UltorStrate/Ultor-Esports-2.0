@@ -320,6 +320,17 @@ export async function handleAdminOrdersApi(request, env, auth) {
       FROM shop_printful_fulfillments WHERE order_id = ?
     `).bind(orderId).first();
 
+    const splitFulfillments = await env.DB.prepare(`
+      SELECT id, fulfillment_type, status, provider_order_reference
+      FROM shop_fulfillment_orders
+      WHERE order_id = ?
+    `).bind(orderId).all();
+    const splitRows = splitFulfillments.results || [];
+    const fulfillmentAlreadyStarted = splitRows.some(row =>
+      ["submitted", "in_production", "ready_to_ship", "shipped", "delivered"].includes(row.status) ||
+      Boolean(row.provider_order_reference)
+    );
+
     const alreadySentToPrintful =
       order.printful_order_id !== null ||
       (fulfillment && (
@@ -334,8 +345,11 @@ export async function handleAdminOrdersApi(request, env, auth) {
       return json({ error: "Diese Bestellung hat einen Zahlungsvorgang. Bitte nicht löschen oder hier stornieren; eine ordnungsgemäße Rückabwicklung ist erforderlich." }, 409);
     }
 
-    if (alreadySentToPrintful) {
-      return json({ error: "Diese Bestellung wurde bereits an Printful übermittelt oder dort verarbeitet und kann hier nicht gelöscht bzw. storniert werden." }, 409);
+    if (alreadySentToPrintful || fulfillmentAlreadyStarted) {
+      return json({
+        error: "Mindestens eine Teillieferung wurde bereits an einen Anbieter übergeben oder weiterverarbeitet. Die Gesamtbestellung kann hier nicht storniert bzw. gelöscht werden.",
+        code: "FULFILLMENT_ALREADY_STARTED"
+      }, 409);
     }
 
     if (action === "cancel") {
@@ -351,6 +365,11 @@ export async function handleAdminOrdersApi(request, env, auth) {
               cancelled_at = CURRENT_TIMESTAMP,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
+        `).bind(orderId),
+        env.DB.prepare(`
+          UPDATE shop_fulfillment_orders
+          SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+          WHERE order_id = ? AND status IN ('queued', 'awaiting_supplier', 'failed')
         `).bind(orderId),
         env.DB.prepare(`
           INSERT INTO shop_order_events (id, order_id, event_type, message, actor_user_id)
