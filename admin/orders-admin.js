@@ -13,6 +13,7 @@
   const noteInput = $("ultorOrderInternalNote");
   let selectedOrderId = null;
   let canManage = false;
+  let canManageFulfillment = false;
   let searchTimer = null;
 
   const labels = {
@@ -30,6 +31,8 @@
     partially_refunded: "Teilweise erstattet",
     unfulfilled: "Nicht erfüllt",
     queued: "Warteschlange",
+    awaiting_supplier: "Manuelle Bestellung erforderlich",
+    ready_to_ship: "Versandbereit",
     submitted: "An Printful übermittelt",
     in_production: "In Produktion",
     shipped: "Versendet",
@@ -188,6 +191,57 @@
         tbody.append(tr);
       });
       table.append(tbody); detailBody.append(table);
+      if (Array.isArray(data.fulfillment_orders) && data.fulfillment_orders.length) {
+        detailBody.append(node("h4", "Fulfillment-Aufträge"));
+        data.fulfillment_orders.forEach(fo => {
+          const panel = node("section", null, "ultor-order-status-editor");
+          const heading = node("div", null, "section-heading");
+          heading.append(node("h4", fo.fulfillment_type === "printful" ? "Printful-Abwicklung" : "Manuelle Abwicklung"));
+          heading.append(node("span", label(fo.status), "ultor-order-pill"));
+          panel.append(heading);
+          const itemSummary = (fo.items || []).map(item => item.product_name + (item.variant_name ? " – " + item.variant_name : "") + " × " + item.quantity).join("\n");
+          panel.append(node("p", itemSummary || "Keine Positionen zugeordnet."));
+          panel.append(node("p", "Anbieter: " + (fo.provider_name || "–") + " · Positionen: " + (fo.item_count || 0), "muted"));
+          if (canManageFulfillment) {
+            const grid = node("div", null, "shop-form-grid shop-form-grid-two");
+            const field = (caption, value, type = "text") => {
+              const wrap = node("label", caption);
+              const input = node("input");
+              input.type = type; input.value = value || "";
+              wrap.append(input); grid.append(wrap); return input;
+            };
+            const statusWrap = node("label", "Fulfillment-Status");
+            const statusSelect = node("select");
+            [["queued","Warteschlange"],["awaiting_supplier","Manuelle Bestellung erforderlich"],["submitted","Übermittelt / bestellt"],["in_production","In Bearbeitung / Produktion"],["ready_to_ship","Versandbereit"],["shipped","Versendet"],["delivered","Zugestellt"],["failed","Fehlgeschlagen"],["cancelled","Abgebrochen"]].forEach(([value,title]) => {
+              const option = node("option", title); option.value = value; statusSelect.append(option);
+            });
+            statusSelect.value = fo.status; statusWrap.append(statusSelect); grid.append(statusWrap);
+            const provider = field("Lieferant / Anbieter", fo.provider_name);
+            const reference = field("Lieferanten-Bestellnummer", fo.provider_order_reference);
+            const tracking = field("Trackingnummer", fo.tracking_number);
+            const trackingUrl = field("Tracking-Link (HTTPS)", fo.tracking_url, "url");
+            const note = field("Interne Fulfillment-Notiz", fo.internal_note);
+            const save = node("button", "Fulfillment speichern", "primary-button");
+            save.type = "button";
+            save.addEventListener("click", async () => {
+              save.disabled = true;
+              try {
+                const result = await api("/api/admin/shop/orders/" + encodeURIComponent(id) + "/fulfillment/" + encodeURIComponent(fo.id), {
+                  method: "PATCH", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ status: statusSelect.value, provider_name: provider.value, provider_order_reference: reference.value, tracking_number: tracking.value, tracking_url: trackingUrl.value, internal_note: note.value })
+                });
+                setMessage(result.message || "Fulfillment gespeichert.", "success");
+                await loadOrderDetail(id); await loadOrders();
+              } catch (error) { setMessage(error.message, "error"); }
+              finally { save.disabled = false; }
+            });
+            panel.append(grid, save);
+          } else {
+            panel.append(node("p", "Für Änderungen ist die Berechtigung shop.fulfillment.manage erforderlich.", "muted"));
+          }
+          detailBody.append(panel);
+        });
+      }
       const totals = node("div", null, "ultor-order-detail-grid");
       totals.append(detailCard("Zwischensumme", money(order.subtotal_cents, order.currency)), detailCard("Versand", money(order.shipping_cents, order.currency)), detailCard("Rabatt", money(order.discount_cents, order.currency)), detailCard("Gesamt", money(order.total_cents, order.currency)));
       detailBody.append(totals);
@@ -292,6 +346,7 @@
       const permissions = profile.permissions || [];
       const owner = profile.user?.is_owner === 1 || profile.user?.is_owner === true || profile.user?.is_owner === "1";
       canManage = owner || permissions.includes("*") || permissions.includes("shop.orders.manage");
+      canManageFulfillment = owner || permissions.includes("*") || permissions.includes("shop.fulfillment.manage");
       const canView = owner || permissions.includes("*") || permissions.includes("shop.orders.view");
       const ordersNav = document.querySelector('.nav-item[data-view="orders"]');
       if (ordersNav) ordersNav.hidden = !canView;
