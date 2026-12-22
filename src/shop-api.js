@@ -592,6 +592,18 @@ async function deleteProduct(env, current, id) {
 
   if (!product) return json({ error: "Produkt nicht gefunden." }, 404);
 
+  const historicalUse = await env.DB.prepare(`
+    SELECT id FROM shop_order_items
+    WHERE shop_product_id = ?
+    LIMIT 1
+  `).bind(id).first();
+  if (historicalUse) {
+    return json({
+      error: "Dieses Produkt ist bereits Bestandteil einer Bestellung und kann nicht gelöscht werden. Ziehe es stattdessen zurück oder setze es auf Entwurf.",
+      code: "PRODUCT_HAS_ORDER_HISTORY"
+    }, 409);
+  }
+
   await env.DB.prepare(`
     DELETE FROM shop_products WHERE id = ?
   `).bind(id).run();
@@ -1046,6 +1058,18 @@ async function deleteVariant(env, current, variantId) {
   `).bind(variantId).first();
 
   if (!variant) return json({ error: "Variante nicht gefunden." }, 404);
+
+  const historicalUse = await env.DB.prepare(`
+    SELECT id FROM shop_order_items
+    WHERE shop_variant_id = ?
+    LIMIT 1
+  `).bind(variantId).first();
+  if (historicalUse) {
+    return json({
+      error: "Diese Variante ist bereits Bestandteil einer Bestellung und kann nicht gelöscht werden. Deaktiviere sie stattdessen.",
+      code: "VARIANT_HAS_ORDER_HISTORY"
+    }, 409);
+  }
 
   await env.DB.prepare(`
     DELETE FROM shop_product_variants WHERE id = ?
