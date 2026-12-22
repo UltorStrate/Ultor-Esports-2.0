@@ -221,7 +221,7 @@
             };
             const statusWrap = node("label", "Fulfillment-Status");
             const statusSelect = node("select");
-            [["queued","Warteschlange"],["awaiting_supplier","Manuelle Bestellung erforderlich"],["submitted","Übermittelt / bestellt"],["in_production","In Bearbeitung / Produktion"],["ready_to_ship","Versandbereit"],["shipped","Versendet"],["delivered","Zugestellt"],["failed","Fehlgeschlagen"],["cancelled","Abgebrochen"]].forEach(([value,title]) => {
+            [["queued","Warteschlange"],...(fo.fulfillment_type === "manual" ? [["awaiting_supplier","Manuelle Bestellung erforderlich"]] : []),["submitted","Übermittelt / bestellt"],["in_production","In Bearbeitung / Produktion"],["ready_to_ship","Versandbereit"],["shipped","Versendet"],["delivered","Zugestellt"],["failed","Fehlgeschlagen"],["cancelled","Abgebrochen"]].forEach(([value,title]) => {
               const option = node("option", title); option.value = value; statusSelect.append(option);
             });
             statusSelect.value = fo.status; statusWrap.append(statusSelect); grid.append(statusWrap);
