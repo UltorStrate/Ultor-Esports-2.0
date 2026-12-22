@@ -53,6 +53,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Validate Cloudflare Worker bundle (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/ultor-worker-dry-run
+      - name: Apply full schema to isolated local D1
+        run: bash scripts/check-d1-local.sh
       - name: Check JavaScript syntax
         run: |
           node --check src/checkout-api.js
