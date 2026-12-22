@@ -96,7 +96,7 @@ export async function handleAdminOrdersApi(request, env, auth) {
     ).bind(orderId).first();
     if (!order) return json({ error: "Bestellung nicht gefunden." }, 404);
 
-    const [items, events, fulfillment] = await Promise.all([
+    const [items, events, fulfillment, fulfillmentOrders] = await Promise.all([
       env.DB.prepare(
         "SELECT * FROM shop_order_items WHERE order_id = ? ORDER BY created_at ASC"
       ).bind(orderId).all(),
@@ -105,16 +105,87 @@ export async function handleAdminOrdersApi(request, env, auth) {
       ).bind(orderId).all(),
       env.DB.prepare(
         "SELECT status, printful_order_id, last_error, attempt_count, next_retry_at, submitted_at, updated_at FROM shop_printful_fulfillments WHERE order_id = ?"
-      ).bind(orderId).first()
+      ).bind(orderId).first(),
+      env.DB.prepare(`
+        SELECT fo.*,
+          (SELECT COUNT(*) FROM shop_fulfillment_items fi WHERE fi.fulfillment_order_id = fo.id) AS item_count
+        FROM shop_fulfillment_orders fo
+        WHERE fo.order_id = ?
+        ORDER BY fo.created_at ASC
+      `).bind(orderId).all()
     ]);
+
+    const fulfillmentItems = await Promise.all((fulfillmentOrders.results || []).map(async fo => {
+      const rows = await env.DB.prepare(`
+        SELECT fi.id, fi.quantity, oi.product_name, oi.variant_name, oi.sku
+        FROM shop_fulfillment_items fi
+        JOIN shop_order_items oi ON oi.id = fi.order_item_id
+        WHERE fi.fulfillment_order_id = ?
+        ORDER BY oi.created_at ASC
+      `).bind(fo.id).all();
+      return { ...fo, items: rows.results || [] };
+    }));
 
     return json({
       success: true,
       order,
       items: items.results || [],
       events: events.results || [],
-      fulfillment: fulfillment || null
+      fulfillment: fulfillment || null,
+      fulfillment_orders: fulfillmentItems
     });
+  }
+
+  const fulfillmentMatch = path.match(/^\/api\/admin\/shop\/orders\/([0-9a-f-]+)\/fulfillment\/([0-9a-f-]+)$/i);
+  if (fulfillmentMatch && method === "PATCH") {
+    if (!can(current, "shop.fulfillment.manage")) {
+      return json({ error: "Keine Berechtigung zur Fulfillment-Verwaltung." }, 403);
+    }
+    let body;
+    try { body = await request.json(); } catch { body = null; }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Ungültige Fulfillment-Daten." }, 400);
+    }
+    const fulfillmentOrderId = fulfillmentMatch[2];
+    const orderId = fulfillmentMatch[1];
+    const existing = await env.DB.prepare(
+      "SELECT * FROM shop_fulfillment_orders WHERE id = ? AND order_id = ?"
+    ).bind(fulfillmentOrderId, orderId).first();
+    if (!existing) return json({ error: "Fulfillment-Auftrag nicht gefunden." }, 404);
+
+    const allowed = ["queued", "awaiting_supplier", "submitted", "in_production", "ready_to_ship", "shipped", "delivered", "failed", "cancelled"];
+    const status = body.status === undefined ? existing.status : String(body.status);
+    if (!allowed.includes(status)) return json({ error: "Ungültiger Fulfillment-Status." }, 400);
+    const providerName = body.provider_name === undefined ? existing.provider_name : String(body.provider_name).trim().slice(0, 160) || null;
+    const providerReference = body.provider_order_reference === undefined ? existing.provider_order_reference : String(body.provider_order_reference).trim().slice(0, 160) || null;
+    const trackingNumber = body.tracking_number === undefined ? existing.tracking_number : String(body.tracking_number).trim().slice(0, 160) || null;
+    const trackingUrl = body.tracking_url === undefined ? existing.tracking_url : String(body.tracking_url).trim().slice(0, 1000) || null;
+    if (trackingUrl && !/^https:\/\//i.test(trackingUrl)) return json({ error: "Tracking-Links müssen mit https:// beginnen." }, 400);
+    const internalNote = body.internal_note === undefined ? existing.internal_note : String(body.internal_note).trim().slice(0, 4000) || null;
+    const eventMessage = body.message === undefined ? "Fulfillment-Auftrag aktualisiert." : String(body.message).trim().slice(0, 500);
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE shop_fulfillment_orders SET
+          status = ?, provider_name = ?, provider_order_reference = ?,
+          tracking_number = ?, tracking_url = ?, internal_note = ?,
+          submitted_at = CASE WHEN ? IN ('submitted','in_production','ready_to_ship','shipped','delivered') THEN COALESCE(submitted_at, CURRENT_TIMESTAMP) ELSE submitted_at END,
+          shipped_at = CASE WHEN ? IN ('shipped','delivered') THEN COALESCE(shipped_at, CURRENT_TIMESTAMP) ELSE shipped_at END,
+          delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, CURRENT_TIMESTAMP) ELSE delivered_at END,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND order_id = ?
+      `).bind(status, providerName, providerReference, trackingNumber, trackingUrl, internalNote, status, status, status, fulfillmentOrderId, orderId),
+      env.DB.prepare(`
+        INSERT INTO shop_fulfillment_events (id, fulfillment_order_id, event_type, message, details_json, actor_user_id)
+        VALUES (?, ?, 'admin_updated', ?, ?, ?)
+      `).bind(crypto.randomUUID(), fulfillmentOrderId, eventMessage || "Fulfillment-Auftrag aktualisiert.", JSON.stringify({ status, provider_name: providerName, provider_order_reference: providerReference, tracking_number: trackingNumber, tracking_url: trackingUrl }), current.user.id),
+      env.DB.prepare(`
+        INSERT INTO shop_order_events (id, order_id, event_type, message, details_json, actor_user_id)
+        VALUES (?, ?, 'fulfillment_updated', ?, ?, ?)
+      `).bind(crypto.randomUUID(), orderId, "Fulfillment aktualisiert: " + status + ".", JSON.stringify({ fulfillment_order_id: fulfillmentOrderId, status }), current.user.id)
+    ]);
+    await audit(env, current.user.id, "shop.fulfillment.updated", fulfillmentOrderId, { order_id: orderId, status });
+    return json({ success: true, message: "Fulfillment-Auftrag wurde aktualisiert." });
   }
 
   const statusMatch = path.match(/^\/api\/admin\/shop\/orders\/([0-9a-f-]+)\/status$/i);
