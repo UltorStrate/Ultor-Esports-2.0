@@ -21,6 +21,15 @@ on:
     paths:
       - 'migrations/**'
       - 'scripts/check-fulfillment-migrations.py'
+      - 'scripts/check-checkout-guards.mjs'
+      - 'scripts/check-orders-permissions.mjs'
+      - 'src/checkout-api.js'
+      - 'src/orders-api.js'
+      - 'src/shop-api.js'
+      - 'src/worker.js'
+      - 'admin/orders-admin.js'
+      - 'admin/admin.js'
+      - 'shop/shop.js'
       - '.github/workflows/fulfillment-check.yml'
 
 jobs:
