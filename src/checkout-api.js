@@ -168,11 +168,14 @@ export async function handleCheckoutApi(request, env) {
     return json({ error: "Der Warenkorb muss zwischen 1 und 20 Positionen enthalten." }, 400);
   }
 
-  if (idempotencyKey && idempotencyKey.length < 8) {
-    return json({ error: "Ungültiger Bestellschlüssel." }, 400);
+  if (!/^[A-Za-z0-9._:-]{8,100}$/.test(idempotencyKey)) {
+    return json({
+      error: "Ein gültiger Bestellschlüssel fehlt. Bitte lade die Kasse neu und versuche es erneut.",
+      code: "IDEMPOTENCY_KEY_REQUIRED"
+    }, 400);
   }
 
-  if (idempotencyKey) {
+  {
     const previous = await env.DB.prepare(`
       SELECT id, order_number, customer_email, total_cents, currency, order_status
       FROM shop_orders WHERE idempotency_key = ?
@@ -312,8 +315,7 @@ export async function handleCheckoutApi(request, env) {
         shipping_country_code, shipping_phone
       ) VALUES (?, ?, ?, ?, ?, 'EUR', ?, ?, 0, ?, 'unpaid',
         'queued', 'on_hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(idempotency_key) DO NOTHING
-    `).bind(
+`).bind(
       orderId, number, customerEmail, customerName, customerPhone,
       subtotalCents, shippingCents, totalCents, idempotencyKey || null,
       customerNote, shippingName, shippingCompany, address1, address2,
