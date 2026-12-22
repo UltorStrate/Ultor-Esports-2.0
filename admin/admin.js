@@ -2360,7 +2360,10 @@ openCmsView = function(viewName) {
       const status = document.createElement('span');
       status.className = `shop-status ${product.status || 'draft'}`;
       status.textContent = ({ draft: 'Entwurf', published: 'Veröffentlicht', archived: 'Archiviert' })[product.status] || product.status || 'Unbekannt';
-      details.append(title, meta, status);
+      const fulfillment = document.createElement('span');
+      fulfillment.className = 'shop-status ' + (product.fulfillment_type === 'printful' ? 'published' : 'draft');
+      fulfillment.textContent = product.fulfillment_type === 'printful' ? 'Printful' : 'Manuell bestellen';
+      details.append(title, meta, status, fulfillment);
       if (product.short_description) {
         const desc = document.createElement('p');
         desc.className = 'news-excerpt';
@@ -2488,6 +2491,7 @@ openCmsView = function(viewName) {
     $('shopProductEditorTitle').textContent = isNew ? 'Neues Produkt erstellen' : 'Produkt bearbeiten';
     $('shopProductStatus').value = 'draft';
     $('shopProductCurrency').value = 'EUR';
+    $('shopProductFulfillmentType').value = 'manual';
     $('shopProductSortOrder').value = '0';
     $('shopProductFeatured').checked = false;
     $('shopProductStatus').disabled = !canShop('shop.products.publish');
@@ -2515,6 +2519,7 @@ openCmsView = function(viewName) {
       $('shopProductPrice').value = centsToMoney(product.price_cents);
       $('shopProductComparePrice').value = centsToMoney(product.compare_at_price_cents);
       $('shopProductCurrency').value = product.currency || 'EUR';
+      $('shopProductFulfillmentType').value = product.fulfillment_type || 'manual';
       $('shopProductStatus').value = product.status || 'draft';
       $('shopProductStatus').disabled = !canShop('shop.products.publish');
       $('shopProductSortOrder').value = product.sort_order ?? 0;
@@ -2584,6 +2589,7 @@ openCmsView = function(viewName) {
       price_cents: moneyToCents($('shopProductPrice').value),
       compare_at_price_cents: moneyToCents($('shopProductComparePrice').value),
       currency: $('shopProductCurrency').value || 'EUR',
+      fulfillment_type: $('shopProductFulfillmentType').value || 'manual',
       status: $('shopProductStatus').value,
       sort_order: Number($('shopProductSortOrder').value || 0),
       is_featured: $('shopProductFeatured').checked
