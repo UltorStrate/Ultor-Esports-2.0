@@ -720,14 +720,26 @@ async function submitCheckout(event) {
  const payload={
   customer:{name:customerName,email:String(data.get("customer_email")||"").trim(),phone:String(data.get("customer_phone")||"").trim()},
   shipping:{name:String(data.get("shipping_name")||"").trim()||customerName,company:String(data.get("shipping_company")||"").trim(),address1:String(data.get("address1")||"").trim(),address2:String(data.get("address2")||"").trim(),postal_code:String(data.get("postal_code")||"").trim(),city:String(data.get("city")||"").trim(),state:String(data.get("state")||"").trim(),country_code:String(data.get("country_code")||"DE"),phone:String(data.get("shipping_phone")||"").trim()},
-  customer_note:String(data.get("customer_note")||"").trim(),idempotency_key:crypto.randomUUID(),
+  customer_note:String(data.get("customer_note")||"").trim(),
   items:ultorCart.map(item=>({product_id:item.product_id,variant_id:item.variant_id,quantity:item.quantity}))
  };
  if(payload.items.some(item=>!item.product_id)){status.textContent="Ein Produkt im Warenkorb ist nicht eindeutig zugeordnet. Bitte entferne es und füge es erneut hinzu.";return;}
+ // Reuse the same key for retries of an unchanged checkout, including after a
+ // page reload. Rotate it when customer, address, note or cart contents change.
+ const checkoutFingerprint=JSON.stringify(payload);
+ const pendingKeyStorage="ultor_checkout_pending_v1";
+ let pendingCheckout=null;
+ try{pendingCheckout=JSON.parse(sessionStorage.getItem(pendingKeyStorage)||"null");}catch{}
+ if(!pendingCheckout||pendingCheckout.fingerprint!==checkoutFingerprint){
+  pendingCheckout={fingerprint:checkoutFingerprint,key:crypto.randomUUID()};
+  try{sessionStorage.setItem(pendingKeyStorage,JSON.stringify(pendingCheckout));}catch{}
+ }
+ payload.idempotency_key=pendingCheckout.key;
  ultorCheckoutBusy=true;submit.disabled=true;status.textContent="Testbestellung wird sicher gespeichert …";
  try{
   const response=await fetch("/api/checkout/orders",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json","X-Shop-Test-Code":testAccessCode},body:JSON.stringify(payload)});
   const result=await response.json();if(!response.ok||!result.success)throw new Error(result.error||"Bestellung konnte nicht gespeichert werden.");
+  try{sessionStorage.removeItem(pendingKeyStorage);}catch{}
   ultorCart=[];persistCart();form.hidden=true;
   const success=document.getElementById("ultorCheckoutSuccess");success.hidden=false;success.replaceChildren();
   const heading=document.createElement("h3");heading.textContent="TESTBESTELLUNG GESPEICHERT.";
