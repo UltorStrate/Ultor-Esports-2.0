@@ -1,0 +1,26 @@
+name: Fulfillment migration check
+
+on:
+  pull_request:
+    paths:
+      - 'migrations/**'
+      - 'scripts/check-fulfillment-migrations.py'
+      - '.github/workflows/fulfillment-check.yml'
+  push:
+    branches:
+      - feature/merch-fulfillment
+    paths:
+      - 'migrations/**'
+      - 'scripts/check-fulfillment-migrations.py'
+      - '.github/workflows/fulfillment-check.yml'
+
+jobs:
+  sqlite-migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fulfillment migrations
+        run: python scripts/check-fulfillment-migrations.py
