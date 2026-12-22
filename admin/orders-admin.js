@@ -101,6 +101,14 @@
         const statusBox = node("div");
         statusBox.append(node("span", label(order.order_status), "ultor-order-pill"));
         statusBox.append(node("small", label(order.payment_status) + " · " + label(order.fulfillment_status)));
+        if (Number(order.manual_action_count) > 0) {
+          statusBox.append(node("span", "Manuelle Bestellung erforderlich", "ultor-order-pill ultor-order-pill-warning"));
+        } else if (Number(order.printful_fulfillment_count) > 0) {
+          statusBox.append(node("span", "Printful-Abwicklung", "ultor-order-pill"));
+        }
+        if (Number(order.split_fulfillment_count) > 1) {
+          statusBox.append(node("small", "Aufgeteilt: " + order.split_fulfillment_count + " Teilaufträge"));
+        }
         const button = node("button", "Details", "secondary-button");
         button.type = "button";
         button.addEventListener("click", () => loadOrderDetail(order.id));
