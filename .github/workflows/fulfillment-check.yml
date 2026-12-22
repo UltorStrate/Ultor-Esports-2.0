@@ -46,6 +46,13 @@ jobs:
         run: node scripts/check-checkout-guards.mjs
       - name: Check order permission boundaries
         run: node scripts/check-orders-permissions.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Cloudflare Worker bundle (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/ultor-worker-dry-run
       - name: Check JavaScript syntax
         run: |
           node --check src/checkout-api.js
