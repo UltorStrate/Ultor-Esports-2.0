@@ -80,6 +80,10 @@ export async function handleCheckoutApi(request, env) {
         const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
         databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
       }
+      if (databaseReady) {
+        const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
+        databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
+      }
     } catch (error) {
       console.error("Checkout database readiness check failed:", error);
     }
@@ -393,6 +397,26 @@ export async function handleCheckoutApi(request, env) {
     await env.DB.batch(statements);
   } catch (error) {
     console.error("Checkout order creation failed:", error);
+    // Concurrent retries can pass the initial lookup at the same time. The
+    // unique idempotency constraint makes the losing batch atomic; return the
+    // already-created order instead of surfacing a false server error.
+    if (idempotencyKey) {
+      const existingOrder = await env.DB.prepare(`
+        SELECT id, order_number, customer_email, total_cents, currency, order_status
+        FROM shop_orders WHERE idempotency_key = ?
+      `).bind(idempotencyKey).first();
+      if (existingOrder && existingOrder.customer_email === customerEmail) {
+        return json({
+          success: true,
+          mode: "test",
+          payments_enabled: false,
+          printful_submission_enabled: false,
+          order: existingOrder,
+          idempotent_replay: true,
+          message: "Diese Testbestellung wurde bereits gespeichert."
+        });
+      }
+    }
     return json({ error: "Die Bestellung konnte nicht gespeichert werden." }, 500);
   }
 
