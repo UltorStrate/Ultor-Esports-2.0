@@ -4,6 +4,29 @@
   const root = document.getElementById("ultorOrdersPanel");
   if (!root) return;
 
+  const testModeBanner = document.createElement("div");
+  testModeBanner.className = "ultor-test-mode-banner";
+  testModeBanner.setAttribute("role", "status");
+  testModeBanner.textContent = "Shop-Testmodus wird geprüft …";
+  root.prepend(testModeBanner);
+
+  fetch("/api/checkout/config", { credentials: "same-origin", cache: "no-store" })
+    .then(response => response.ok ? response.json() : Promise.reject(new Error("Konfiguration nicht verfügbar")))
+    .then(config => {
+      if (config.mode === "test" && config.checkout_available &&
+          config.payments_enabled === false && config.printful_submission_enabled === false) {
+        testModeBanner.textContent = "TESTBETRIEB AKTIV · Testbestellungen werden intern gespeichert. Keine Zahlung und keine Übermittlung an Printful.";
+        testModeBanner.classList.add("is-active");
+      } else {
+        testModeBanner.textContent = "CHECKOUT NICHT FREIGESCHALTET · Zahlungen und externe Auftragsübermittlung sind deaktiviert.";
+        testModeBanner.classList.add("is-disabled");
+      }
+    })
+    .catch(() => {
+      testModeBanner.textContent = "Shop-Konfiguration konnte nicht geprüft werden. Checkout-Status bitte über die Serverkonfiguration kontrollieren.";
+      testModeBanner.classList.add("is-disabled");
+    });
+
   const $ = id => document.getElementById(id);
   const list = $("ultorOrdersList");
   const message = $("ultorOrdersMessage");
