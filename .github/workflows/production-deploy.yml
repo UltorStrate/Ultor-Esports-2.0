@@ -72,7 +72,7 @@ jobs:
         run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0008_shop_fulfillment_item_assignment_unique.sql
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Apply shop migration 0009
         run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0009_shop_inventory_reservations.sql
