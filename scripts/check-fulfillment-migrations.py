@@ -101,6 +101,8 @@ assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='st
 
 # A mixed order reserves stock for multiple variants and releases every
 # reservation exactly once when the parent order is cancelled.
+# Re-enable tracking after the prior test's deliberate tracking-off scenario.
+db.execute("UPDATE shop_product_variants SET track_inventory=1 WHERE id='stock-variant'")
 db.execute("""INSERT INTO shop_product_variants
   (id,product_id,variant_name,stock_quantity,track_inventory)
   VALUES ('stock-variant-l','stock-product','L',7,1)""")
