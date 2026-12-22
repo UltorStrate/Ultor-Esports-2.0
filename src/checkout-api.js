@@ -311,7 +311,7 @@ export async function handleCheckoutApi(request, env) {
         shipping_address2, shipping_city, shipping_state, shipping_postal_code,
         shipping_country_code, shipping_phone
       ) VALUES (?, ?, ?, ?, ?, 'EUR', ?, ?, 0, ?, 'unpaid',
-        'unfulfilled', 'on_hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        'queued', 'on_hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(idempotency_key) DO NOTHING
     `).bind(
       orderId, number, customerEmail, customerName, customerPhone,
