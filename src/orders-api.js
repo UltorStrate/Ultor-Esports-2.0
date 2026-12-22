@@ -184,6 +184,16 @@ export async function handleAdminOrdersApi(request, env, auth) {
 
     await env.DB.batch([
       env.DB.prepare(`
+        UPDATE shop_fulfillment_orders SET
+          status = ?, provider_name = ?, provider_order_reference = ?,
+          tracking_number = ?, tracking_url = ?, internal_note = ?,
+          submitted_at = CASE WHEN ? IN ('submitted','in_production','ready_to_ship','shipped','delivered') THEN COALESCE(submitted_at, CURRENT_TIMESTAMP) ELSE submitted_at END,
+          shipped_at = CASE WHEN ? IN ('shipped','delivered') THEN COALESCE(shipped_at, CURRENT_TIMESTAMP) ELSE shipped_at END,
+          delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, CURRENT_TIMESTAMP) ELSE delivered_at END,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND order_id = ?
+      `).bind(status, providerName, providerReference, trackingNumber, trackingUrl, internalNote, status, status, status, fulfillmentOrderId, orderId),
+      env.DB.prepare(`
         UPDATE shop_orders SET fulfillment_status = (
           SELECT CASE
             WHEN SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) > 0 THEN 'failed'
@@ -197,16 +207,6 @@ export async function handleAdminOrdersApi(request, env, auth) {
         ), updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
       `).bind(orderId, orderId),
-      env.DB.prepare(`
-        UPDATE shop_fulfillment_orders SET
-          status = ?, provider_name = ?, provider_order_reference = ?,
-          tracking_number = ?, tracking_url = ?, internal_note = ?,
-          submitted_at = CASE WHEN ? IN ('submitted','in_production','ready_to_ship','shipped','delivered') THEN COALESCE(submitted_at, CURRENT_TIMESTAMP) ELSE submitted_at END,
-          shipped_at = CASE WHEN ? IN ('shipped','delivered') THEN COALESCE(shipped_at, CURRENT_TIMESTAMP) ELSE shipped_at END,
-          delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, CURRENT_TIMESTAMP) ELSE delivered_at END,
-          updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND order_id = ?
-      `).bind(status, providerName, providerReference, trackingNumber, trackingUrl, internalNote, status, status, status, fulfillmentOrderId, orderId),
       env.DB.prepare(`
         INSERT INTO shop_fulfillment_events (id, fulfillment_order_id, event_type, message, details_json, actor_user_id)
         VALUES (?, ?, 'admin_updated', ?, ?, ?)
