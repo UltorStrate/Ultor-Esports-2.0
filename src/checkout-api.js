@@ -397,6 +397,14 @@ export async function handleCheckoutApi(request, env) {
     await env.DB.batch(statements);
   } catch (error) {
     console.error("Checkout order creation failed:", error);
+    // The database trigger is the final authority when two checkouts race for
+    // the same tracked stock. Its abort rolls back the complete D1 batch.
+    if (String(error?.message || error).includes("SHOP_INSUFFICIENT_STOCK")) {
+      return json({
+        error: "Ein Artikel ist gerade ausverkauft oder die gewünschte Menge ist nicht mehr verfügbar. Bitte aktualisiere deinen Warenkorb.",
+        code: "INSUFFICIENT_STOCK"
+      }, 409);
+    }
     // Concurrent retries can pass the initial lookup at the same time. The
     // unique idempotency constraint makes the losing batch atomic; return the
     // already-created order instead of surfacing a false server error.
