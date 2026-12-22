@@ -16,6 +16,7 @@ on:
       - 'admin/admin.js'
       - 'shop/shop.js'
       - '.github/workflows/fulfillment-check.yml'
+      - '.github/workflows/production-deploy.yml'
   push:
     branches:
       - feature/merch-fulfillment
