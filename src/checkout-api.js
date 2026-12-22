@@ -65,7 +65,10 @@ export async function handleCheckoutApi(request, env) {
         "shop_order_items",
         "shop_order_events",
         "shop_printful_fulfillments",
-        "shop_printful_variant_map"
+        "shop_printful_variant_map",
+        "shop_fulfillment_orders",
+        "shop_fulfillment_items",
+        "shop_fulfillment_events"
       ];
       const placeholders = requiredTables.map(() => "?").join(", ");
       const tables = await env.DB.prepare(
@@ -73,6 +76,10 @@ export async function handleCheckoutApi(request, env) {
       ).bind(...requiredTables).all();
       const found = new Set((tables.results || []).map(row => row.name));
       databaseReady = requiredTables.every(name => found.has(name));
+      if (databaseReady) {
+        const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
+        databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
+      }
     } catch (error) {
       console.error("Checkout database readiness check failed:", error);
     }
@@ -161,11 +168,14 @@ export async function handleCheckoutApi(request, env) {
     return json({ error: "Der Warenkorb muss zwischen 1 und 20 Positionen enthalten." }, 400);
   }
 
-  if (idempotencyKey && idempotencyKey.length < 8) {
-    return json({ error: "Ungültiger Bestellschlüssel." }, 400);
+  if (!/^[A-Za-z0-9._:-]{8,100}$/.test(idempotencyKey)) {
+    return json({
+      error: "Ein gültiger Bestellschlüssel fehlt. Bitte lade die Kasse neu und versuche es erneut.",
+      code: "IDEMPOTENCY_KEY_REQUIRED"
+    }, 400);
   }
 
-  if (idempotencyKey) {
+  {
     const previous = await env.DB.prepare(`
       SELECT id, order_number, customer_email, total_cents, currency, order_status
       FROM shop_orders WHERE idempotency_key = ?
@@ -208,7 +218,7 @@ export async function handleCheckoutApi(request, env) {
     seen.add(key);
 
     const product = await env.DB.prepare(`
-      SELECT id, name, slug, price_cents, currency, status
+      SELECT id, name, slug, price_cents, currency, status, fulfillment_type
       FROM shop_products
       WHERE id = ? AND status = 'published'
     `).bind(productId).first();
@@ -256,26 +266,36 @@ export async function handleCheckoutApi(request, env) {
       return json({ error: "Der Warenkorbwert ist ungültig." }, 400);
     }
 
-    const mapping = variantId
+    const fulfillmentType = product.fulfillment_type === "printful" ? "printful" : "manual";
+    const mapping = fulfillmentType === "printful" && variantId
       ? await env.DB.prepare(`
-          SELECT printful_sync_variant_id
-          FROM shop_printful_variant_map
-          WHERE shop_variant_id = ?
-        `).bind(variantId).first()
+          SELECT vm.printful_sync_variant_id
+          FROM shop_printful_variant_map vm
+          INNER JOIN shop_printful_product_map pm
+            ON pm.shop_product_id = ?
+          WHERE vm.shop_variant_id = ?
+        `).bind(product.id, variantId).first()
       : null;
+    if (fulfillmentType === "printful" && !mapping?.printful_sync_variant_id) {
+      return json({
+        error: `Die Printful-Produkt- oder Variantenzuordnung für „${product.name}“ fehlt. Bitte korrigiere die Zuordnung im CMS.`,
+        code: "PRINTFUL_MAPPING_MISSING"
+      }, 409);
+    }
 
     normalizedItems.push({
       id: crypto.randomUUID(),
       shop_product_id: product.id,
       shop_variant_id: variant?.id || null,
       printful_sync_variant_id: mapping?.printful_sync_variant_id || null,
+      fulfillment_type: fulfillmentType,
       product_name: product.name,
       variant_name: variant?.variant_name || null,
       sku: variant?.sku || null,
       quantity,
       unit_price_cents: priceCents,
       line_total_cents: lineTotal,
-      product_snapshot_json: JSON.stringify({ id: product.id, name: product.name, slug: product.slug }),
+      product_snapshot_json: JSON.stringify({ id: product.id, name: product.name, slug: product.slug, fulfillment_type: fulfillmentType }),
       variant_snapshot_json: JSON.stringify(variant || {})
     });
   }
@@ -294,9 +314,8 @@ export async function handleCheckoutApi(request, env) {
         shipping_address2, shipping_city, shipping_state, shipping_postal_code,
         shipping_country_code, shipping_phone
       ) VALUES (?, ?, ?, ?, ?, 'EUR', ?, ?, 0, ?, 'unpaid',
-        'unfulfilled', 'on_hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(idempotency_key) DO NOTHING
-    `).bind(
+        'queued', 'on_hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).bind(
       orderId, number, customerEmail, customerName, customerPhone,
       subtotalCents, shippingCents, totalCents, idempotencyKey || null,
       customerNote, shippingName, shippingCompany, address1, address2,
@@ -320,6 +339,52 @@ export async function handleCheckoutApi(request, env) {
     ));
   }
 
+  // Create one fulfillment child order per fulfillment type. The parent order
+  // remains the single customer/payment order; these children only split handling.
+  const fulfillmentGroups = new Map();
+  for (const item of normalizedItems) {
+    if (!fulfillmentGroups.has(item.fulfillment_type)) fulfillmentGroups.set(item.fulfillment_type, []);
+    fulfillmentGroups.get(item.fulfillment_type).push(item);
+  }
+
+  for (const [fulfillmentType, items] of fulfillmentGroups) {
+    const fulfillmentOrderId = crypto.randomUUID();
+    statements.push(env.DB.prepare(`
+      INSERT INTO shop_fulfillment_orders (
+        id, order_id, fulfillment_type, status, provider_name, currency, internal_note
+      ) VALUES (?, ?, ?, ?, ?, 'EUR', ?)
+    `).bind(
+      fulfillmentOrderId,
+      orderId,
+      fulfillmentType,
+      fulfillmentType === "manual" ? "awaiting_supplier" : "queued",
+      fulfillmentType === "printful" ? "Printful" : "Manuelle Abwicklung",
+      fulfillmentType === "manual"
+        ? "Artikel müssen durch ULTOR manuell beim Lieferanten bestellt bzw. versendet werden."
+        : "Printful-Zuordnung vorhanden. Automatische Übermittlung ist im Testmodus deaktiviert."
+    ));
+
+    for (const item of items) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO shop_fulfillment_items (id, fulfillment_order_id, order_item_id, quantity)
+        VALUES (?, ?, ?, ?)
+      `).bind(crypto.randomUUID(), fulfillmentOrderId, item.id, item.quantity));
+    }
+
+    statements.push(env.DB.prepare(`
+      INSERT INTO shop_fulfillment_events (
+        id, fulfillment_order_id, event_type, message, details_json
+      ) VALUES (?, ?, 'created', ?, ?)
+    `).bind(
+      crypto.randomUUID(),
+      fulfillmentOrderId,
+      fulfillmentType === "manual"
+        ? "Manueller Fulfillment-Auftrag angelegt; Bestellung durch ULTOR erforderlich."
+        : "Printful-Fulfillment-Auftrag angelegt; keine Übermittlung im Testmodus.",
+      JSON.stringify({ item_count: items.length, item_ids: items.map(item => item.id) })
+    ));
+  }
+
   statements.push(env.DB.prepare(`
     INSERT INTO shop_order_events (id, order_id, event_type, message, details_json)
     VALUES (?, ?, 'test_order_created', 'Testbestellung im Vorbereitungsmodus angelegt.', ?)
@@ -332,6 +397,34 @@ export async function handleCheckoutApi(request, env) {
     await env.DB.batch(statements);
   } catch (error) {
     console.error("Checkout order creation failed:", error);
+    // The database trigger is the final authority when two checkouts race for
+    // the same tracked stock. Its abort rolls back the complete D1 batch.
+    if (String(error?.message || error).includes("SHOP_INSUFFICIENT_STOCK")) {
+      return json({
+        error: "Ein Artikel ist gerade ausverkauft oder die gewünschte Menge ist nicht mehr verfügbar. Bitte aktualisiere deinen Warenkorb.",
+        code: "INSUFFICIENT_STOCK"
+      }, 409);
+    }
+    // Concurrent retries can pass the initial lookup at the same time. The
+    // unique idempotency constraint makes the losing batch atomic; return the
+    // already-created order instead of surfacing a false server error.
+    if (idempotencyKey) {
+      const existingOrder = await env.DB.prepare(`
+        SELECT id, order_number, customer_email, total_cents, currency, order_status
+        FROM shop_orders WHERE idempotency_key = ?
+      `).bind(idempotencyKey).first();
+      if (existingOrder && existingOrder.customer_email === customerEmail) {
+        return json({
+          success: true,
+          mode: "test",
+          payments_enabled: false,
+          printful_submission_enabled: false,
+          order: existingOrder,
+          idempotent_replay: true,
+          message: "Diese Testbestellung wurde bereits gespeichert."
+        });
+      }
+    }
     return json({ error: "Die Bestellung konnte nicht gespeichert werden." }, 500);
   }
 

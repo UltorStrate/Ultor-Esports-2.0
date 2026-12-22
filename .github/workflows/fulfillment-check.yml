@@ -1,0 +1,68 @@
+name: Fulfillment migration check
+
+on:
+  pull_request:
+    paths:
+      - 'migrations/**'
+      - 'scripts/check-fulfillment-migrations.py'
+      - 'scripts/check-d1-local.sh'
+      - 'scripts/check-checkout-guards.mjs'
+      - 'scripts/check-orders-permissions.mjs'
+      - 'src/checkout-api.js'
+      - 'src/orders-api.js'
+      - 'src/shop-api.js'
+      - 'src/worker.js'
+      - 'admin/orders-admin.js'
+      - 'admin/admin.js'
+      - 'shop/shop.js'
+      - '.github/workflows/fulfillment-check.yml'
+      - '.github/workflows/production-deploy.yml'
+  push:
+    branches:
+      - feature/merch-fulfillment
+    paths:
+      - 'migrations/**'
+      - 'scripts/check-fulfillment-migrations.py'
+      - 'scripts/check-checkout-guards.mjs'
+      - 'scripts/check-orders-permissions.mjs'
+      - 'src/checkout-api.js'
+      - 'src/orders-api.js'
+      - 'src/shop-api.js'
+      - 'src/worker.js'
+      - 'admin/orders-admin.js'
+      - 'admin/admin.js'
+      - 'shop/shop.js'
+      - '.github/workflows/fulfillment-check.yml'
+
+jobs:
+  sqlite-migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fulfillment migrations
+        run: python scripts/check-fulfillment-migrations.py
+      - name: Check checkout safety guards
+        run: node scripts/check-checkout-guards.mjs
+      - name: Check order permission boundaries
+        run: node scripts/check-orders-permissions.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Cloudflare Worker bundle (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/ultor-worker-dry-run
+      - name: Apply full schema to isolated local D1
+        run: bash scripts/check-d1-local.sh
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/checkout-api.js
+          node --check src/orders-api.js
+          node --check src/shop-api.js
+          node --check src/worker.js
+          node --check admin/orders-admin.js
+          node --check admin/admin.js
+          node --check shop/shop.js

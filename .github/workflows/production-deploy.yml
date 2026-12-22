@@ -1,0 +1,108 @@
+name: Production deploy (manual approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_shop_migrations:
+        description: "Apply shop migrations 0006–0009 to production D1 (one-time operation after backup)"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultor-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Validate required secrets and explicit migration approval
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHOP_TEST_ACCESS_CODE: ${{ secrets.SHOP_TEST_ACCESS_CODE }}
+          APPLY_MIGRATIONS: ${{ inputs.apply_shop_migrations }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          test "${#SHOP_TEST_ACCESS_CODE}" -ge 32 || { echo "SHOP_TEST_ACCESS_CODE must contain at least 32 characters"; exit 1; }
+          test "$APPLY_MIGRATIONS" = "yes" || { echo "Production migrations require explicit approval"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate Worker bundle (dry run)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/ultor-worker-dry-run
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Export production D1 backup
+        run: npx wrangler@4 d1 export ultor-cms --remote --output=ultor-cms-before-shop-migrations.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Store production D1 backup as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultor-cms-before-shop-migrations
+          path: ultor-cms-before-shop-migrations.sql
+          if-no-files-found: error
+          retention-days: 30
+
+      # Migration 0007 and 0009 contain ALTER TABLE ADD COLUMN and are one-time.
+      # Do not rerun this workflow after a partial migration without inspecting D1.
+      - name: Apply shop migration 0006
+        run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0006_shop_fulfillment_split.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Apply shop migration 0007
+        run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0007_shop_product_fulfillment_type.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Apply shop migration 0008
+        run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0008_shop_fulfillment_item_assignment_unique.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Apply shop migration 0009
+        run: npx wrangler@4 d1 execute ultor-cms --remote --file=migrations/0009_shop_inventory_reservations.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy Worker and static admin assets
+        run: npx wrangler@4 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Configure protected test checkout access
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHOP_TEST_ACCESS_CODE: ${{ secrets.SHOP_TEST_ACCESS_CODE }}
+        run: |
+          printf '%s' "$SHOP_TEST_ACCESS_CODE" | npx wrangler@4 secret put SHOP_TEST_ACCESS_CODE

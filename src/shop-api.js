@@ -419,6 +419,11 @@ function validateProduct(body, partial = false) {
     return "Ungültiger Produktstatus.";
   }
 
+  if (body.fulfillment_type !== undefined &&
+      !["manual", "printful"].includes(body.fulfillment_type)) {
+    return "Ungültige Fulfillment-Art. Erlaubt sind manual oder printful.";
+  }
+
   return null;
 }
 
@@ -442,9 +447,9 @@ async function createProduct(request, env, current) {
       INSERT INTO shop_products (
         id, name, slug, short_description, description,
         price_cents, compare_at_price_cents, currency,
-        status, is_featured, sort_order, created_by, updated_by
+        status, is_featured, sort_order, created_by, updated_by, fulfillment_type
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)
     `).bind(
       id,
       body.name.trim(),
@@ -457,7 +462,8 @@ async function createProduct(request, env, current) {
       body.is_featured ? 1 : 0,
       body.sort_order ?? 0,
       current.user.id,
-      current.user.id
+      current.user.id,
+      body.fulfillment_type || "manual"
     ).run();
   } catch (error) {
     if (error.message?.includes("UNIQUE")) {
@@ -493,6 +499,18 @@ async function updateProduct(request, env, current, id) {
 
   if (!existing) return json({ error: "Produkt nicht gefunden." }, 404);
 
+  if (body.fulfillment_type === "printful" && existing.fulfillment_type !== "printful") {
+    const printfulProduct = await env.DB.prepare(`
+      SELECT shop_product_id FROM shop_printful_product_map WHERE shop_product_id = ?
+    `).bind(id).first();
+    if (!printfulProduct) {
+      return json({
+        error: "Dieses Produkt ist nicht mit einem Printful-Sync-Produkt verknüpft. Importiere es zuerst über die Printful-Integration.",
+        code: "PRINTFUL_PRODUCT_MAPPING_REQUIRED"
+      }, 409);
+    }
+  }
+
   if (body.status !== undefined && body.status !== existing.status &&
       !can(current, "shop.products.publish")) {
     return json({ error: "Keine Berechtigung zum Ändern des Veröffentlichungsstatus." }, 403);
@@ -516,6 +534,7 @@ async function updateProduct(request, env, current, id) {
         price_cents = ?,
         compare_at_price_cents = ?,
         currency = ?,
+        fulfillment_type = ?,
         status = ?,
         published_at = CASE
           WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP)
@@ -540,6 +559,7 @@ async function updateProduct(request, env, current, id) {
         ? body.compare_at_price_cents
         : existing.compare_at_price_cents,
       body.currency || existing.currency,
+      body.fulfillment_type || existing.fulfillment_type || "manual",
       body.status || existing.status,
       body.status || existing.status,
       body.is_featured !== undefined
@@ -571,6 +591,18 @@ async function deleteProduct(env, current, id) {
   `).bind(id).first();
 
   if (!product) return json({ error: "Produkt nicht gefunden." }, 404);
+
+  const historicalUse = await env.DB.prepare(`
+    SELECT id FROM shop_order_items
+    WHERE shop_product_id = ?
+    LIMIT 1
+  `).bind(id).first();
+  if (historicalUse) {
+    return json({
+      error: "Dieses Produkt ist bereits Bestandteil einer Bestellung und kann nicht gelöscht werden. Ziehe es stattdessen zurück oder setze es auf Entwurf.",
+      code: "PRODUCT_HAS_ORDER_HISTORY"
+    }, 409);
+  }
 
   await env.DB.prepare(`
     DELETE FROM shop_products WHERE id = ?
@@ -961,14 +993,37 @@ async function updateVariant(request, env, current, variantId) {
   }
 
   const body = await readBody(request);
-  const error = validateVariant(body);
-  if (error) return json({ error }, 400);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: "Ungültige Anfrage." }, 400);
+  }
 
   const existing = await env.DB.prepare(`
     SELECT * FROM shop_product_variants WHERE id = ?
   `).bind(variantId).first();
 
   if (!existing) return json({ error: "Variante nicht gefunden." }, 404);
+
+  // PATCH is intentionally partial: omitted fields retain their current values.
+  // Explicit null remains meaningful for optional price/SKU/option fields.
+  const merged = {
+    variant_name: body.variant_name !== undefined ? body.variant_name : existing.variant_name,
+    sku: body.sku !== undefined ? body.sku : existing.sku,
+    option1_name: body.option1_name !== undefined ? body.option1_name : existing.option1_name,
+    option1_value: body.option1_value !== undefined ? body.option1_value : existing.option1_value,
+    option2_name: body.option2_name !== undefined ? body.option2_name : existing.option2_name,
+    option2_value: body.option2_value !== undefined ? body.option2_value : existing.option2_value,
+    option3_name: body.option3_name !== undefined ? body.option3_name : existing.option3_name,
+    option3_value: body.option3_value !== undefined ? body.option3_value : existing.option3_value,
+    price_cents: body.price_cents !== undefined ? body.price_cents : existing.price_cents,
+    compare_at_price_cents: body.compare_at_price_cents !== undefined
+      ? body.compare_at_price_cents : existing.compare_at_price_cents,
+    stock_quantity: body.stock_quantity !== undefined ? body.stock_quantity : existing.stock_quantity,
+    track_inventory: body.track_inventory !== undefined ? body.track_inventory : existing.track_inventory,
+    status: body.status !== undefined ? body.status : existing.status,
+    sort_order: body.sort_order !== undefined ? body.sort_order : existing.sort_order
+  };
+  const error = validateVariant(merged);
+  if (error) return json({ error }, 400);
 
   try {
     await env.DB.prepare(`
@@ -983,20 +1038,20 @@ async function updateVariant(request, env, current, variantId) {
         status = ?, sort_order = ?
       WHERE id = ?
     `).bind(
-      body.variant_name.trim(),
-      body.sku?.trim() || null,
-      body.option1_name?.trim() || null,
-      body.option1_value?.trim() || null,
-      body.option2_name?.trim() || null,
-      body.option2_value?.trim() || null,
-      body.option3_name?.trim() || null,
-      body.option3_value?.trim() || null,
-      body.price_cents ?? null,
-      body.compare_at_price_cents ?? null,
-      body.stock_quantity ?? 0,
-      body.track_inventory ? 1 : 0,
-      body.status || "active",
-      body.sort_order ?? 0,
+      merged.variant_name.trim(),
+      merged.sku?.trim() || null,
+      merged.option1_name?.trim() || null,
+      merged.option1_value?.trim() || null,
+      merged.option2_name?.trim() || null,
+      merged.option2_value?.trim() || null,
+      merged.option3_name?.trim() || null,
+      merged.option3_value?.trim() || null,
+      merged.price_cents,
+      merged.compare_at_price_cents,
+      merged.stock_quantity,
+      merged.track_inventory ? 1 : 0,
+      merged.status,
+      merged.sort_order,
       variantId
     ).run();
   } catch (error) {
@@ -1008,7 +1063,8 @@ async function updateVariant(request, env, current, variantId) {
 
   await audit(env, current.user.id, "shop.product.variant.updated", existing.product_id, {
     variant_id: variantId,
-    variant_name: body.variant_name
+    variant_name: merged.variant_name,
+    changed_fields: Object.keys(body)
   });
 
   return json({ success: true, message: "Variante wurde aktualisiert." });
@@ -1026,6 +1082,18 @@ async function deleteVariant(env, current, variantId) {
   `).bind(variantId).first();
 
   if (!variant) return json({ error: "Variante nicht gefunden." }, 404);
+
+  const historicalUse = await env.DB.prepare(`
+    SELECT id FROM shop_order_items
+    WHERE shop_variant_id = ?
+    LIMIT 1
+  `).bind(variantId).first();
+  if (historicalUse) {
+    return json({
+      error: "Diese Variante ist bereits Bestandteil einer Bestellung und kann nicht gelöscht werden. Deaktiviere sie stattdessen.",
+      code: "VARIANT_HAS_ORDER_HISTORY"
+    }, 409);
+  }
 
   await env.DB.prepare(`
     DELETE FROM shop_product_variants WHERE id = ?
@@ -1320,8 +1388,6 @@ async function handlePrintfulApi(request, env, current, path, method) {
 
     const usableVariants = syncVariants.filter(variant =>
       variant &&
-      variant.id !== undefined &&
-      variant.variant_id !== undefined &&
       variant.is_ignored !== true &&
       variant.is_discontinued !== true
     );
@@ -1331,6 +1397,23 @@ async function handlePrintfulApi(request, env, current, path, method) {
     }
     if (usableVariants.length > 100) {
       return json({ error: "Das Produkt enthält mehr als 100 Varianten. Bitte reduziere die Varianten in Printful." }, 400);
+    }
+
+    // Validate provider IDs before any database writes. A missing/null ID would
+    // otherwise become 0 via Number(null), and duplicate sync IDs violate the
+    // unique mapping constraint halfway through the batch.
+    const seenSyncVariantIds = new Set();
+    for (const variant of usableVariants) {
+      const syncVariantId = Number(variant.id);
+      const catalogVariantId = Number(variant.variant_id);
+      if (!Number.isSafeInteger(syncVariantId) || syncVariantId <= 0 ||
+          !Number.isSafeInteger(catalogVariantId) || catalogVariantId <= 0) {
+        return json({ error: "Printful hat eine Variante ohne gültige Sync- oder Katalog-ID geliefert." }, 502);
+      }
+      if (seenSyncVariantIds.has(syncVariantId)) {
+        return json({ error: "Printful hat doppelte Varianten-IDs geliefert. Bitte prüfe das Produkt im Printful Sync Store." }, 502);
+      }
+      seenSyncVariantIds.add(syncVariantId);
     }
 
     const productId = crypto.randomUUID();
@@ -1359,9 +1442,9 @@ async function handlePrintfulApi(request, env, current, path, method) {
       INSERT INTO shop_products (
         id, name, slug, short_description, description,
         price_cents, compare_at_price_cents, currency,
-        status, is_featured, sort_order, created_by, updated_by
+        status, is_featured, sort_order, created_by, updated_by, fulfillment_type
       )
-      VALUES (?, ?, ?, ?, ?, ?, NULL, 'EUR', 'draft', 0, 0, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, 'EUR', 'draft', 0, 0, ?, ?, 'printful')
     `).bind(
       productId,
       productName,
@@ -1392,15 +1475,15 @@ async function handlePrintfulApi(request, env, current, path, method) {
       ));
     }
 
-    // Alte, verwaiste Variantenzuordnungen entfernen, damit ein erneuter
-    // Import nicht an einer früheren Printful-Variant-ID scheitert.
-    await env.DB.prepare(`
+    // Verwaiste Zuordnungen innerhalb derselben atomaren Import-Batch
+    // bereinigen. Schlägt der Import fehl, bleibt auch die Bereinigung zurück.
+    statements.push(env.DB.prepare(`
       DELETE FROM shop_printful_variant_map
       WHERE NOT EXISTS (
         SELECT 1 FROM shop_product_variants
         WHERE shop_product_variants.id = shop_printful_variant_map.shop_variant_id
       )
-    `).run();
+    `));
 
     const usedSkus = new Set();
     for (let index = 0; index < usableVariants.length; index++) {
