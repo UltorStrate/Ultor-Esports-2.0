@@ -80,10 +80,6 @@ export async function handleCheckoutApi(request, env) {
         const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
         databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
       }
-      if (databaseReady) {
-        const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
-        databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
-      }
     } catch (error) {
       console.error("Checkout database readiness check failed:", error);
     }
