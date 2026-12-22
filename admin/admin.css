@@ -2304,3 +2304,11 @@ body.dashboard-page .coming-soon {
 .ultor-order-status-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ultor-order-status-controls select{flex:1 1 220px;min-height:42px;padding:9px 12px;border:1px solid var(--border,rgba(255,255,255,.14));border-radius:6px;background:var(--surface,#100d17);color:var(--text);font:inherit}
 .ultor-order-status-editor>p{margin:10px 0 0;font-size:11px}
+
+
+/* Fulfillment attention state */
+.ultor-order-pill-warning {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
