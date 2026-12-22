@@ -93,6 +93,7 @@ else:
     raise AssertionError("Insufficient inventory was not rejected")
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 2
 
+db.execute("UPDATE shop_product_variants SET track_inventory=0 WHERE id='stock-variant'")
 db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
 db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
