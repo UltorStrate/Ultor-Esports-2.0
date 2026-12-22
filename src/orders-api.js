@@ -71,7 +71,18 @@ export async function handleAdminOrdersApi(request, env, auth) {
       SELECT
         o.id, o.order_number, o.customer_email, o.customer_name,
         o.currency, o.total_cents, o.payment_status,
-        o.fulfillment_status, o.order_status, o.tracking_number,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status = 'failed') THEN 'failed'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id)
+            AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status <> 'delivered') THEN 'delivered'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id)
+            AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status NOT IN ('shipped','delivered')) THEN 'shipped'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('in_production','ready_to_ship')) THEN 'in_production'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('submitted','awaiting_supplier')) THEN 'submitted'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id) THEN 'queued'
+          ELSE o.fulfillment_status
+        END AS fulfillment_status,
+        o.order_status, o.tracking_number,
         o.created_at, o.updated_at,
         (SELECT COUNT(*) FROM shop_order_items i WHERE i.order_id = o.id) AS item_count,
         (SELECT COUNT(*) FROM shop_fulfillment_orders fo
@@ -172,6 +183,20 @@ export async function handleAdminOrdersApi(request, env, auth) {
     const eventMessage = body.message === undefined ? "Fulfillment-Auftrag aktualisiert." : String(body.message).trim().slice(0, 500);
 
     await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE shop_orders SET fulfillment_status = (
+          SELECT CASE
+            WHEN SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) > 0 THEN 'failed'
+            WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) = COUNT(*) THEN 'delivered'
+            WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) = COUNT(*) THEN 'shipped'
+            WHEN SUM(CASE WHEN status IN ('in_production','ready_to_ship') THEN 1 ELSE 0 END) > 0 THEN 'in_production'
+            WHEN SUM(CASE WHEN status IN ('submitted','awaiting_supplier') THEN 1 ELSE 0 END) > 0 THEN 'submitted'
+            ELSE 'queued'
+          END
+          FROM shop_fulfillment_orders WHERE order_id = ?
+        ), updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).bind(orderId, orderId),
       env.DB.prepare(`
         UPDATE shop_fulfillment_orders SET
           status = ?, provider_name = ?, provider_order_reference = ?,
