@@ -76,6 +76,10 @@ export async function handleCheckoutApi(request, env) {
       ).bind(...requiredTables).all();
       const found = new Set((tables.results || []).map(row => row.name));
       databaseReady = requiredTables.every(name => found.has(name));
+      if (databaseReady) {
+        const productColumns = await env.DB.prepare("PRAGMA table_info(shop_products)").all();
+        databaseReady = (productColumns.results || []).some(column => column.name === "fulfillment_type");
+      }
     } catch (error) {
       console.error("Checkout database readiness check failed:", error);
     }
