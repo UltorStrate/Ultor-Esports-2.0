@@ -455,6 +455,9 @@ export async function handleAdminOrdersApi(request, env, auth) {
           crypto.randomUUID(), current.user.id, orderId,
           JSON.stringify({ order_number: order.order_number, reason: "admin_delete" })
         ),
+        // Release tracked inventory through the cancellation trigger before
+        // deleting the order and its item history.
+        env.DB.prepare("UPDATE shop_orders SET order_status = 'cancelled', cancelled_at = COALESCE(cancelled_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND order_status <> 'cancelled'").bind(orderId),
         env.DB.prepare("DELETE FROM shop_orders WHERE id = ?").bind(orderId)
       ]);
       return json({ success: true, message: "Unbezahlte Testbestellung wurde endgültig gelöscht." });
