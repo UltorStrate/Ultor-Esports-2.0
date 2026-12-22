@@ -78,7 +78,7 @@ export async function handleAdminOrdersApi(request, env, auth) {
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id)
             AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status NOT IN ('shipped','delivered')) THEN 'shipped'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('in_production','ready_to_ship')) THEN 'in_production'
-          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('submitted','awaiting_supplier')) THEN 'submitted'
+          WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status = 'submitted') THEN 'submitted'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id) THEN 'queued'
           ELSE o.fulfillment_status
         END AS fulfillment_status,
@@ -200,7 +200,7 @@ export async function handleAdminOrdersApi(request, env, auth) {
             WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) = COUNT(*) THEN 'delivered'
             WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) = COUNT(*) THEN 'shipped'
             WHEN SUM(CASE WHEN status IN ('in_production','ready_to_ship') THEN 1 ELSE 0 END) > 0 THEN 'in_production'
-            WHEN SUM(CASE WHEN status IN ('submitted','awaiting_supplier') THEN 1 ELSE 0 END) > 0 THEN 'submitted'
+            WHEN SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) > 0 THEN 'submitted'
             ELSE 'queued'
           END
           FROM shop_fulfillment_orders WHERE order_id = ?
