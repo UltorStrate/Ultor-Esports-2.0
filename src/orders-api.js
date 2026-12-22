@@ -176,6 +176,9 @@ export async function handleAdminOrdersApi(request, env, auth) {
     const allowed = ["queued", "awaiting_supplier", "submitted", "in_production", "ready_to_ship", "shipped", "delivered", "failed", "cancelled"];
     const status = body.status === undefined ? existing.status : String(body.status);
     if (!allowed.includes(status)) return json({ error: "Ungültiger Fulfillment-Status." }, 400);
+    if (existing.fulfillment_type === "printful" && status === "awaiting_supplier") {
+      return json({ error: "Der Status „Manuelle Bestellung erforderlich“ ist nur für manuelle Fulfillment-Aufträge zulässig." }, 400);
+    }
     const providerName = body.provider_name === undefined ? existing.provider_name : String(body.provider_name).trim().slice(0, 160) || null;
     const providerReference = body.provider_order_reference === undefined ? existing.provider_order_reference : String(body.provider_order_reference).trim().slice(0, 160) || null;
     const trackingNumber = body.tracking_number === undefined ? existing.tracking_number : String(body.tracking_number).trim().slice(0, 160) || null;
@@ -186,6 +189,14 @@ export async function handleAdminOrdersApi(request, env, auth) {
 
     // Prevent statuses that imply a confirmed supplier hand-off or dispatch
     // without the corresponding operational details.
+    if (status === "cancelled" &&
+        (["submitted", "in_production", "ready_to_ship", "shipped", "delivered"].includes(existing.status) ||
+         Boolean(existing.provider_order_reference))) {
+      return json({
+        error: "Dieser Fulfillment-Auftrag wurde bereits an den Anbieter übergeben oder weiterverarbeitet und kann nicht mehr im CMS abgebrochen werden.",
+        code: "FULFILLMENT_CANNOT_CANCEL_AFTER_HANDOFF"
+      }, 409);
+    }
     if (["submitted", "in_production", "ready_to_ship", "shipped", "delivered"].includes(status) &&
         !providerReference) {
       return json({
