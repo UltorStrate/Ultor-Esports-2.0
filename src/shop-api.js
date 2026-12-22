@@ -1340,8 +1340,6 @@ async function handlePrintfulApi(request, env, current, path, method) {
 
     const usableVariants = syncVariants.filter(variant =>
       variant &&
-      variant.id !== undefined &&
-      variant.variant_id !== undefined &&
       variant.is_ignored !== true &&
       variant.is_discontinued !== true
     );
@@ -1351,6 +1349,23 @@ async function handlePrintfulApi(request, env, current, path, method) {
     }
     if (usableVariants.length > 100) {
       return json({ error: "Das Produkt enthält mehr als 100 Varianten. Bitte reduziere die Varianten in Printful." }, 400);
+    }
+
+    // Validate provider IDs before any database writes. A missing/null ID would
+    // otherwise become 0 via Number(null), and duplicate sync IDs violate the
+    // unique mapping constraint halfway through the batch.
+    const seenSyncVariantIds = new Set();
+    for (const variant of usableVariants) {
+      const syncVariantId = Number(variant.id);
+      const catalogVariantId = Number(variant.variant_id);
+      if (!Number.isSafeInteger(syncVariantId) || syncVariantId <= 0 ||
+          !Number.isSafeInteger(catalogVariantId) || catalogVariantId <= 0) {
+        return json({ error: "Printful hat eine Variante ohne gültige Sync- oder Katalog-ID geliefert." }, 502);
+      }
+      if (seenSyncVariantIds.has(syncVariantId)) {
+        return json({ error: "Printful hat doppelte Varianten-IDs geliefert. Bitte prüfe das Produkt im Printful Sync Store." }, 502);
+      }
+      seenSyncVariantIds.add(syncVariantId);
     }
 
     const productId = crypto.randomUUID();
