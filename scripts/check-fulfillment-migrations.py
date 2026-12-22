@@ -126,6 +126,31 @@ db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='mixed-stoc
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant-l'").fetchone()[0] == 7
 
+
+# Parent fulfillment status aggregation: mixed manual/Printful child orders.
+def aggregate_status(statuses):
+    if any(status == "failed" for status in statuses):
+        return "failed"
+    if statuses and all(status == "cancelled" for status in statuses):
+        return "cancelled"
+    if statuses and all(status == "delivered" for status in statuses):
+        return "delivered"
+    if statuses and all(status in ("shipped", "delivered") for status in statuses):
+        return "shipped"
+    if any(status in ("in_production", "ready_to_ship") for status in statuses):
+        return "in_production"
+    if any(status == "submitted" for status in statuses):
+        return "submitted"
+    return "queued"
+
+assert aggregate_status(["awaiting_supplier", "queued"]) == "queued"
+assert aggregate_status(["shipped", "delivered"]) == "shipped"
+assert aggregate_status(["delivered", "delivered"]) == "delivered"
+assert aggregate_status(["cancelled", "cancelled"]) == "cancelled"
+assert aggregate_status(["cancelled", "shipped"]) == "shipped"
+assert aggregate_status(["submitted", "in_production"]) == "in_production"
+assert aggregate_status(["delivered", "failed"]) == "failed"
+
 db.execute("DELETE FROM shop_orders WHERE id='order-1'")
 assert db.execute("SELECT COUNT(*) FROM shop_fulfillment_orders").fetchone()[0] == 0
 assert db.execute("SELECT COUNT(*) FROM shop_fulfillment_items").fetchone()[0] == 0
