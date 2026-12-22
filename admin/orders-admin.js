@@ -178,14 +178,55 @@
 
       if (canManage) {
         const actions = node("div", null, "ultor-order-admin-actions");
+        const fulfillmentRows = data.fulfillment_orders || [];
+        const splitStarted = fulfillmentRows.some(item =>
+          ["submitted", "in_production", "ready_to_ship", "shipped", "delivered"].includes(item.status) ||
+          Boolean(item.provider_order_reference)
+        );
+        const legacyStarted = Boolean(order.printful_order_id) ||
+          Boolean(data.fulfillment && (
+            data.fulfillment.printful_order_id ||
+            data.fulfillment.submitted_at ||
+            !["not_submitted", "failed", "cancelled"].includes(data.fulfillment.status)
+          ));
+        const paymentLocked = ["paid", "refunded", "partially_refunded"].includes(order.payment_status);
+        const fulfillmentLocked = splitStarted || legacyStarted;
+        const alreadyCancelled = order.order_status === "cancelled";
         const cancelButton = node("button", "Bestellung stornieren", "secondary-button");
         cancelButton.type = "button";
+        cancelButton.disabled = alreadyCancelled || paymentLocked || fulfillmentLocked;
+        cancelButton.title = alreadyCancelled
+          ? "Die Bestellung ist bereits storniert."
+          : paymentLocked
+            ? "Bei bezahlten oder erstatteten Bestellungen ist eine separate Rückabwicklung erforderlich."
+            : fulfillmentLocked
+              ? "Mindestens ein Fulfillment-Auftrag wurde bereits an einen Anbieter übergeben."
+              : "";
         cancelButton.addEventListener("click", () => changeOrderAction("cancel", order.order_number));
         const deleteButton = node("button", "Endgültig löschen", "danger-button");
         deleteButton.type = "button";
+        const deleteAllowed = ["unpaid", "pending", "failed", "cancelled"].includes(order.payment_status) &&
+          ["unfulfilled", "cancelled"].includes(order.fulfillment_status) &&
+          (alreadyCancelled || order.fulfillment_status === "unfulfilled");
+        deleteButton.disabled = !deleteAllowed || paymentLocked || fulfillmentLocked;
+        deleteButton.title = deleteButton.disabled
+          ? paymentLocked
+            ? "Zahlungsvorgänge müssen separat rückabgewickelt werden."
+            : fulfillmentLocked
+              ? "Bereits übergebene Fulfillment-Aufträge verhindern das Löschen."
+              : "Nur unbezahlte, nicht erfüllte oder bereits stornierte Bestellungen können gelöscht werden."
+          : "Bestellung und zugehörige Historie endgültig löschen.";
         deleteButton.addEventListener("click", () => changeOrderAction("delete", order.order_number));
         actions.append(cancelButton, deleteButton);
         detailBody.append(actions);
+        if (paymentLocked || fulfillmentLocked) {
+          detailBody.append(node("p",
+            paymentLocked
+              ? "Storno/Löschung gesperrt: Für diese Bestellung ist ein Zahlungsvorgang dokumentiert."
+              : "Storno/Löschung gesperrt: Mindestens ein Fulfillment-Auftrag wurde bereits an einen Anbieter übergeben.",
+            "muted"
+          ));
+        }
       }
 
       detailBody.append(node("h4", "Bestellpositionen"));
