@@ -78,7 +78,8 @@ export async function handleAdminOrdersApi(request, env, auth) {
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id)
             AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status <> 'delivered') THEN 'delivered'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id)
-            AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status NOT IN ('shipped','delivered')) THEN 'shipped'
+            AND EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('shipped','delivered'))
+            AND NOT EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status NOT IN ('shipped','delivered','cancelled')) THEN 'shipped'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status IN ('in_production','ready_to_ship')) THEN 'in_production'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id AND fo.status = 'submitted') THEN 'submitted'
           WHEN EXISTS (SELECT 1 FROM shop_fulfillment_orders fo WHERE fo.order_id = o.id) THEN 'queued'
@@ -252,7 +253,7 @@ export async function handleAdminOrdersApi(request, env, auth) {
             WHEN SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) > 0 THEN 'failed'
             WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) = COUNT(*) THEN 'cancelled'
             WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) = COUNT(*) THEN 'delivered'
-            WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) = COUNT(*) THEN 'shipped'
+            WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered','cancelled') THEN 1 ELSE 0 END) = COUNT(*) AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) > 0 THEN 'shipped'
             WHEN SUM(CASE WHEN status IN ('in_production','ready_to_ship') THEN 1 ELSE 0 END) > 0 THEN 'in_production'
             WHEN SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) > 0 THEN 'submitted'
             ELSE 'queued'
