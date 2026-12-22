@@ -2312,3 +2312,23 @@ body.dashboard-page .coming-soon {
   color: #fbbf24;
   border: 1px solid rgba(245, 158, 11, 0.32);
 }
+
+
+/* Clear operational indicator for the protected no-payment test checkout. */
+.ultor-test-mode-banner {
+  margin: 0 0 18px;
+  padding: 13px 16px;
+  border: 1px solid var(--border-color, rgba(255,255,255,.16));
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ultor-test-mode-banner.is-active {
+  border-color: rgba(212, 170, 72, .55);
+  background: rgba(212, 170, 72, .10);
+  color: #f0d48a;
+}
+.ultor-test-mode-banner.is-disabled {
+  border-color: rgba(180, 90, 90, .5);
+  background: rgba(180, 90, 90, .10);
+}
