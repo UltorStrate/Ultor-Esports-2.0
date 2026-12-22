@@ -5,6 +5,7 @@ on:
     paths:
       - 'migrations/**'
       - 'scripts/check-fulfillment-migrations.py'
+      - 'scripts/check-checkout-guards.mjs'
       - 'src/checkout-api.js'
       - 'src/orders-api.js'
       - 'src/shop-api.js'
