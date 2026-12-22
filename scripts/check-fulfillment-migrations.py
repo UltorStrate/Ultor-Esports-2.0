@@ -127,21 +127,22 @@ assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='st
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant-l'").fetchone()[0] == 7
 
 
-# Parent fulfillment status aggregation: mixed manual/Printful child orders.
+# Parent fulfillment status aggregation uses the same SQL CASE logic as orders-api.
+db.execute("CREATE TEMP TABLE test_fulfillment_status (status TEXT NOT NULL)")
 def aggregate_status(statuses):
-    if any(status == "failed" for status in statuses):
-        return "failed"
-    if statuses and all(status == "cancelled" for status in statuses):
-        return "cancelled"
-    if statuses and all(status == "delivered" for status in statuses):
-        return "delivered"
-    if statuses and all(status in ("shipped", "delivered") for status in statuses):
-        return "shipped"
-    if any(status in ("in_production", "ready_to_ship") for status in statuses):
-        return "in_production"
-    if any(status == "submitted" for status in statuses):
-        return "submitted"
-    return "queued"
+    db.execute("DELETE FROM test_fulfillment_status")
+    db.executemany("INSERT INTO test_fulfillment_status(status) VALUES (?)", [(s,) for s in statuses])
+    return db.execute("""
+      SELECT CASE
+        WHEN SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) > 0 THEN 'failed'
+        WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) = COUNT(*) THEN 'cancelled'
+        WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) = COUNT(*) THEN 'delivered'
+        WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) = COUNT(*) THEN 'shipped'
+        WHEN SUM(CASE WHEN status IN ('in_production','ready_to_ship') THEN 1 ELSE 0 END) > 0 THEN 'in_production'
+        WHEN SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) > 0 THEN 'submitted'
+        ELSE 'queued'
+      END FROM test_fulfillment_status
+    """).fetchone()[0]
 
 assert aggregate_status(["awaiting_supplier", "queued"]) == "queued"
 assert aggregate_status(["shipped", "delivered"]) == "shipped"
