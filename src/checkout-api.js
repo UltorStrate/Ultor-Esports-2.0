@@ -65,7 +65,10 @@ export async function handleCheckoutApi(request, env) {
         "shop_order_items",
         "shop_order_events",
         "shop_printful_fulfillments",
-        "shop_printful_variant_map"
+        "shop_printful_variant_map",
+        "shop_fulfillment_orders",
+        "shop_fulfillment_items",
+        "shop_fulfillment_events"
       ];
       const placeholders = requiredTables.map(() => "?").join(", ");
       const tables = await env.DB.prepare(
@@ -208,7 +211,7 @@ export async function handleCheckoutApi(request, env) {
     seen.add(key);
 
     const product = await env.DB.prepare(`
-      SELECT id, name, slug, price_cents, currency, status
+      SELECT id, name, slug, price_cents, currency, status, fulfillment_type
       FROM shop_products
       WHERE id = ? AND status = 'published'
     `).bind(productId).first();
@@ -263,19 +266,27 @@ export async function handleCheckoutApi(request, env) {
           WHERE shop_variant_id = ?
         `).bind(variantId).first()
       : null;
+    const fulfillmentType = product.fulfillment_type === "printful" ? "printful" : "manual";
+    if (fulfillmentType === "printful" && !mapping?.printful_sync_variant_id) {
+      return json({
+        error: `Die Printful-Zuordnung für „${product.name}“ fehlt. Bitte korrigiere die Produktzuordnung im CMS.`,
+        code: "PRINTFUL_MAPPING_MISSING"
+      }, 409);
+    }
 
     normalizedItems.push({
       id: crypto.randomUUID(),
       shop_product_id: product.id,
       shop_variant_id: variant?.id || null,
       printful_sync_variant_id: mapping?.printful_sync_variant_id || null,
+      fulfillment_type: fulfillmentType,
       product_name: product.name,
       variant_name: variant?.variant_name || null,
       sku: variant?.sku || null,
       quantity,
       unit_price_cents: priceCents,
       line_total_cents: lineTotal,
-      product_snapshot_json: JSON.stringify({ id: product.id, name: product.name, slug: product.slug }),
+      product_snapshot_json: JSON.stringify({ id: product.id, name: product.name, slug: product.slug, fulfillment_type: fulfillmentType }),
       variant_snapshot_json: JSON.stringify(variant || {})
     });
   }
@@ -317,6 +328,52 @@ export async function handleCheckoutApi(request, env) {
       item.printful_sync_variant_id, item.product_name, item.variant_name,
       item.sku, item.quantity, item.unit_price_cents, item.line_total_cents,
       item.product_snapshot_json, item.variant_snapshot_json
+    ));
+  }
+
+  // Create one fulfillment child order per fulfillment type. The parent order
+  // remains the single customer/payment order; these children only split handling.
+  const fulfillmentGroups = new Map();
+  for (const item of normalizedItems) {
+    if (!fulfillmentGroups.has(item.fulfillment_type)) fulfillmentGroups.set(item.fulfillment_type, []);
+    fulfillmentGroups.get(item.fulfillment_type).push(item);
+  }
+
+  for (const [fulfillmentType, items] of fulfillmentGroups) {
+    const fulfillmentOrderId = crypto.randomUUID();
+    statements.push(env.DB.prepare(`
+      INSERT INTO shop_fulfillment_orders (
+        id, order_id, fulfillment_type, status, provider_name, currency, internal_note
+      ) VALUES (?, ?, ?, ?, ?, 'EUR', ?)
+    `).bind(
+      fulfillmentOrderId,
+      orderId,
+      fulfillmentType,
+      fulfillmentType === "manual" ? "awaiting_supplier" : "queued",
+      fulfillmentType === "printful" ? "Printful" : "Manuelle Abwicklung",
+      fulfillmentType === "manual"
+        ? "Artikel müssen durch ULTOR manuell beim Lieferanten bestellt bzw. versendet werden."
+        : "Printful-Zuordnung vorhanden. Automatische Übermittlung ist im Testmodus deaktiviert."
+    ));
+
+    for (const item of items) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO shop_fulfillment_items (id, fulfillment_order_id, order_item_id, quantity)
+        VALUES (?, ?, ?, ?)
+      `).bind(crypto.randomUUID(), fulfillmentOrderId, item.id, item.quantity));
+    }
+
+    statements.push(env.DB.prepare(`
+      INSERT INTO shop_fulfillment_events (
+        id, fulfillment_order_id, event_type, message, details_json
+      ) VALUES (?, ?, 'created', ?, ?)
+    `).bind(
+      crypto.randomUUID(),
+      fulfillmentOrderId,
+      fulfillmentType === "manual"
+        ? "Manueller Fulfillment-Auftrag angelegt; Bestellung durch ULTOR erforderlich."
+        : "Printful-Fulfillment-Auftrag angelegt; keine Übermittlung im Testmodus.",
+      JSON.stringify({ item_count: items.length, item_ids: items.map(item => item.id) })
     ));
   }
 
