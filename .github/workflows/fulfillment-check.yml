@@ -6,6 +6,7 @@ on:
       - 'migrations/**'
       - 'scripts/check-fulfillment-migrations.py'
       - 'scripts/check-checkout-guards.mjs'
+      - 'scripts/check-orders-permissions.mjs'
       - 'src/checkout-api.js'
       - 'src/orders-api.js'
       - 'src/shop-api.js'
@@ -34,6 +35,8 @@ jobs:
         run: python scripts/check-fulfillment-migrations.py
       - name: Check checkout safety guards
         run: node scripts/check-checkout-guards.mjs
+      - name: Check order permission boundaries
+        run: node scripts/check-orders-permissions.mjs
       - name: Check JavaScript syntax
         run: |
           node --check src/checkout-api.js
