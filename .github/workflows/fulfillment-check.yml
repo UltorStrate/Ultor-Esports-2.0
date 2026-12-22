@@ -31,6 +31,8 @@ jobs:
           python-version: '3.12'
       - name: Check fulfillment migrations
         run: python scripts/check-fulfillment-migrations.py
+      - name: Check checkout safety guards
+        run: node scripts/check-checkout-guards.mjs
       - name: Check JavaScript syntax
         run: |
           node --check src/checkout-api.js
