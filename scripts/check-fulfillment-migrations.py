@@ -93,6 +93,24 @@ else:
     raise AssertionError("Insufficient inventory was not rejected")
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 2
 
+# A variant that was not tracked at order time must not receive stock on cancellation.
+db.execute("INSERT INTO shop_products(id,name,slug) VALUES ('untracked-product','Untracked','untracked')")
+db.execute("""INSERT INTO shop_product_variants
+  (id,product_id,variant_name,stock_quantity,track_inventory)
+  VALUES ('untracked-variant','untracked-product','U',4,0)""")
+db.execute("""INSERT INTO shop_orders(
+  id,order_number,customer_email,customer_name,subtotal_cents,total_cents,
+  shipping_name,shipping_address1,shipping_city,shipping_postal_code,shipping_country_code
+) VALUES ('untracked-order','ULT-UNTRACKED','untracked@example.com','Untracked',100,100,
+          'Untracked','Street 1','Bonn','53111','DE')""")
+db.execute("""INSERT INTO shop_order_items
+  (id,order_id,shop_product_id,shop_variant_id,product_name,quantity,unit_price_cents,line_total_cents)
+  VALUES ('untracked-item','untracked-order','untracked-product','untracked-variant','Untracked',2,100,200)""")
+assert db.execute("SELECT inventory_reserved FROM shop_order_items WHERE id='untracked-item'").fetchone()[0] == 0
+db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='untracked-order'")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='untracked-variant'").fetchone()[0] == 4
+
+# A previously reserved quantity is still released if tracking is disabled later.
 db.execute("UPDATE shop_product_variants SET track_inventory=0 WHERE id='stock-variant'")
 db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
