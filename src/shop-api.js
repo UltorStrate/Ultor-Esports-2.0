@@ -499,6 +499,18 @@ async function updateProduct(request, env, current, id) {
 
   if (!existing) return json({ error: "Produkt nicht gefunden." }, 404);
 
+  if (body.fulfillment_type === "printful" && existing.fulfillment_type !== "printful") {
+    const printfulProduct = await env.DB.prepare(`
+      SELECT shop_product_id FROM shop_printful_product_map WHERE shop_product_id = ?
+    `).bind(id).first();
+    if (!printfulProduct) {
+      return json({
+        error: "Dieses Produkt ist nicht mit einem Printful-Sync-Produkt verknüpft. Importiere es zuerst über die Printful-Integration.",
+        code: "PRINTFUL_PRODUCT_MAPPING_REQUIRED"
+      }, 409);
+    }
+  }
+
   if (body.status !== undefined && body.status !== existing.status &&
       !can(current, "shop.products.publish")) {
     return json({ error: "Keine Berechtigung zum Ändern des Veröffentlichungsstatus." }, 403);
