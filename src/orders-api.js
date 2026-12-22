@@ -179,6 +179,30 @@ export async function handleAdminOrdersApi(request, env, auth) {
     if (existing.fulfillment_type === "printful" && status === "awaiting_supplier") {
       return json({ error: "Der Status „Manuelle Bestellung erforderlich“ ist nur für manuelle Fulfillment-Aufträge zulässig." }, 400);
     }
+
+    // Fulfillment progress must not silently move backwards. A failed order
+    // may be retried only from the unsubmitted state and without a provider ref.
+    const transitionMap = {
+      queued: ["queued", "awaiting_supplier", "submitted", "in_production", "ready_to_ship", "shipped", "delivered", "failed", "cancelled"],
+      awaiting_supplier: ["awaiting_supplier", "submitted", "in_production", "ready_to_ship", "shipped", "delivered", "failed", "cancelled"],
+      submitted: ["submitted", "in_production", "ready_to_ship", "shipped", "delivered", "failed"],
+      in_production: ["in_production", "ready_to_ship", "shipped", "delivered", "failed"],
+      ready_to_ship: ["ready_to_ship", "shipped", "delivered", "failed"],
+      shipped: ["shipped", "delivered", "failed"],
+      delivered: ["delivered"],
+      failed: ["failed", "cancelled"],
+      cancelled: ["cancelled"]
+    };
+    const retryFromFailed = existing.status === "failed" &&
+      !existing.provider_order_reference &&
+      ["queued", "awaiting_supplier"].includes(status);
+    if (!transitionMap[existing.status]?.includes(status) && !retryFromFailed) {
+      return json({
+        error: "Dieser Statuswechsel ist nicht zulässig. Fulfillment-Fortschritt kann nicht zurückgesetzt werden.",
+        code: "FULFILLMENT_INVALID_STATUS_TRANSITION"
+      }, 409);
+    }
+
     const providerName = body.provider_name === undefined ? existing.provider_name : String(body.provider_name).trim().slice(0, 160) || null;
     const providerReference = body.provider_order_reference === undefined ? existing.provider_order_reference : String(body.provider_order_reference).trim().slice(0, 160) || null;
     const trackingNumber = body.tracking_number === undefined ? existing.tracking_number : String(body.tracking_number).trim().slice(0, 160) || null;
