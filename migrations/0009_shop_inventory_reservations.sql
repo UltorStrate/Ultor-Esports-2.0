@@ -46,6 +46,5 @@ BEGIN
     SELECT DISTINCT shop_variant_id
     FROM shop_order_items
     WHERE order_id = NEW.id AND shop_variant_id IS NOT NULL
-  )
-  AND track_inventory = 1;
+  );
 END;
