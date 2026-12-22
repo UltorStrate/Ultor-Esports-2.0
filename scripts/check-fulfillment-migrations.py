@@ -99,6 +99,31 @@ assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='st
 db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='stock-order'")
 assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
 
+# A mixed order reserves stock for multiple variants and releases every
+# reservation exactly once when the parent order is cancelled.
+db.execute("""INSERT INTO shop_product_variants
+  (id,product_id,variant_name,stock_quantity,track_inventory)
+  VALUES ('stock-variant-l','stock-product','L',7,1)""")
+db.execute("""INSERT INTO shop_orders(
+  id,order_number,customer_email,customer_name,subtotal_cents,total_cents,
+  shipping_name,shipping_address1,shipping_city,shipping_postal_code,shipping_country_code
+) VALUES ('mixed-stock-order','ULT-STOCK-MIX','mixed@example.com','Mixed',500,500,
+          'Mixed','Street 1','Bonn','53111','DE')""")
+db.executemany("""INSERT INTO shop_order_items
+  (id,order_id,shop_product_id,shop_variant_id,product_name,quantity,unit_price_cents,line_total_cents)
+  VALUES (?, 'mixed-stock-order','stock-product',?,'Stock',?,100,?)""", [
+    ('mixed-stock-item-m', 'stock-variant', 1, 100),
+    ('mixed-stock-item-l', 'stock-variant-l', 2, 200),
+])
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 4
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant-l'").fetchone()[0] == 5
+db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='mixed-stock-order'")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant-l'").fetchone()[0] == 7
+db.execute("UPDATE shop_orders SET order_status='cancelled' WHERE id='mixed-stock-order'")
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant'").fetchone()[0] == 5
+assert db.execute("SELECT stock_quantity FROM shop_product_variants WHERE id='stock-variant-l'").fetchone()[0] == 7
+
 db.execute("DELETE FROM shop_orders WHERE id='order-1'")
 assert db.execute("SELECT COUNT(*) FROM shop_fulfillment_orders").fetchone()[0] == 0
 assert db.execute("SELECT COUNT(*) FROM shop_fulfillment_items").fetchone()[0] == 0
