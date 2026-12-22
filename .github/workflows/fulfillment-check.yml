@@ -5,6 +5,13 @@ on:
     paths:
       - 'migrations/**'
       - 'scripts/check-fulfillment-migrations.py'
+      - 'src/checkout-api.js'
+      - 'src/orders-api.js'
+      - 'src/shop-api.js'
+      - 'src/worker.js'
+      - 'admin/orders-admin.js'
+      - 'admin/admin.js'
+      - 'shop/shop.js'
       - '.github/workflows/fulfillment-check.yml'
   push:
     branches:
