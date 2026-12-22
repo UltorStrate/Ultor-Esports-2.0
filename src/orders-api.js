@@ -240,13 +240,40 @@ export async function handleAdminOrdersApi(request, env, auth) {
       env.DB.prepare(`
         INSERT INTO shop_fulfillment_events (id, fulfillment_order_id, event_type, message, details_json, actor_user_id)
         VALUES (?, ?, 'admin_updated', ?, ?, ?)
-      `).bind(crypto.randomUUID(), fulfillmentOrderId, eventMessage || "Fulfillment-Auftrag aktualisiert.", JSON.stringify({ status, provider_name: providerName, provider_order_reference: providerReference, tracking_number: trackingNumber, tracking_url: trackingUrl }), current.user.id),
+      `).bind(crypto.randomUUID(), fulfillmentOrderId, eventMessage || "Fulfillment-Auftrag aktualisiert.", JSON.stringify({
+        previous_status: existing.status,
+        status,
+        previous_provider_name: existing.provider_name,
+        provider_name: providerName,
+        previous_provider_order_reference: existing.provider_order_reference,
+        provider_order_reference: providerReference,
+        previous_tracking_number: existing.tracking_number,
+        tracking_number: trackingNumber,
+        previous_tracking_url: existing.tracking_url,
+        tracking_url: trackingUrl
+      }), current.user.id),
       env.DB.prepare(`
         INSERT INTO shop_order_events (id, order_id, event_type, message, details_json, actor_user_id)
         VALUES (?, ?, 'fulfillment_updated', ?, ?, ?)
-      `).bind(crypto.randomUUID(), orderId, "Fulfillment aktualisiert: " + status + ".", JSON.stringify({ fulfillment_order_id: fulfillmentOrderId, status }), current.user.id)
+      `).bind(crypto.randomUUID(), orderId, "Fulfillment aktualisiert: " + existing.status + " → " + status + ".", JSON.stringify({
+        fulfillment_order_id: fulfillmentOrderId,
+        previous_status: existing.status,
+        status,
+        provider_name: providerName,
+        provider_order_reference: providerReference,
+        tracking_number: trackingNumber,
+        tracking_url: trackingUrl
+      }), current.user.id)
     ]);
-    await audit(env, current.user.id, "shop.fulfillment.updated", fulfillmentOrderId, { order_id: orderId, status });
+    await audit(env, current.user.id, "shop.fulfillment.updated", fulfillmentOrderId, {
+      order_id: orderId,
+      previous_status: existing.status,
+      status,
+      previous_provider_order_reference: existing.provider_order_reference,
+      provider_order_reference: providerReference,
+      tracking_number: trackingNumber,
+      tracking_url: trackingUrl
+    });
     return json({ success: true, message: "Fulfillment-Auftrag wurde aktualisiert." });
   }
 
