@@ -4,6 +4,9 @@ This document describes the provider-neutral release boundary. It does not activ
 
 ## Implemented foundation
 
+- Migrations 0006–0009 cover fulfillment split, product fulfillment mode, unique item assignment and transactional inventory reservation/release.
+- Regression checks cover migration constraints, inventory decrement/restoration, checkout fail-closed guards and fulfillment permission boundaries; JavaScript syntax is checked in CI.
+
 - Server-side price and product/variant validation from D1; browser-supplied prices are ignored.
 - One customer order with separate manual and Printful fulfillment child orders.
 - Product-level fulfillment mode with explicit Printful mapping validation.
@@ -51,6 +54,7 @@ Customer order confirmation, payment confirmation, shipment/tracking and cancell
 - [ ] Update privacy notice with actual payment, fulfillment and mail providers, their data processing roles, purposes and transfer details.
 - [ ] Confirm shipping rates, countries, tax/VAT treatment, invoices, returns/withdrawals, cancellation and refund processes.
 - [ ] Review product content, prices, stock, variants, shipping weights/dimensions and Printful mappings.
+- [ ] Run Cloudflare Worker + D1 integration tests (the local SQLite and mocked permission/guard checks do not replace this).
 - [ ] Run end-to-end staging tests for manual-only, Printful-only, mixed carts, payment failure, duplicate webhook, provider timeout, cancellation, refund and tracking.
 - [ ] Apply migrations to production D1 only after backup, preflight checks and explicit release approval.
 - [ ] Configure production secrets and verify checkout mode is still disabled until final go-live approval.
