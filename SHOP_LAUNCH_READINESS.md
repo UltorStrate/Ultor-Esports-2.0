@@ -16,6 +16,17 @@ This document describes the provider-neutral release boundary. It does not activ
 - Test checkout remains explicitly non-payment and non-fulfillment. Printful catalog access is for product synchronization only.
 - Existing orders and product snapshots remain separate from future provider state.
 
+## Protected live test mode (without payment or external fulfillment)
+
+- The Worker remains configured for test mode only.
+- The checkout endpoint requires the server-side `SHOP_TEST_ACCESS_CODE` secret (minimum 32 characters); the code is never shipped in the frontend.
+- Test orders are persisted in D1 and visible in the CMS order list with manual/Printful fulfillment split.
+- Payment state remains unpaid; no payment provider is called.
+- Printful submission remains disabled; imported Printful catalog products can still be managed.
+- The CMS order screen displays a live test-mode banner based on the server checkout configuration.
+- For a live test deployment, configure GitHub Actions secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `SHOP_TEST_ACCESS_CODE`. The production workflow backs up D1, applies migrations once, deploys the Worker/assets, then stores the protected checkout code as a Worker secret.
+- Never rerun the production workflow's migrations after a partial run without inspecting the production D1 schema first: migrations 0007 and 0009 contain one-time column additions.
+
 ## Provider integration contracts (future work)
 
 ### Payment adapter
