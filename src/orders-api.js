@@ -182,6 +182,22 @@ export async function handleAdminOrdersApi(request, env, auth) {
     const internalNote = body.internal_note === undefined ? existing.internal_note : String(body.internal_note).trim().slice(0, 4000) || null;
     const eventMessage = body.message === undefined ? "Fulfillment-Auftrag aktualisiert." : String(body.message).trim().slice(0, 500);
 
+    // Prevent statuses that imply a confirmed supplier hand-off or dispatch
+    // without the corresponding operational details.
+    if (["submitted", "in_production", "ready_to_ship", "shipped", "delivered"].includes(status) &&
+        !providerReference) {
+      return json({
+        error: "Bitte hinterlege zuerst die Bestellreferenz des Lieferanten bzw. die Printful-Auftragsreferenz.",
+        code: "FULFILLMENT_PROVIDER_REFERENCE_REQUIRED"
+      }, 400);
+    }
+    if (["shipped", "delivered"].includes(status) && !trackingNumber && !trackingUrl) {
+      return json({
+        error: "Für den Status „Versendet“ oder „Zugestellt“ muss eine Sendungsnummer oder ein Tracking-Link hinterlegt sein.",
+        code: "FULFILLMENT_TRACKING_REQUIRED"
+      }, 400);
+    }
+
     await env.DB.batch([
       env.DB.prepare(`
         UPDATE shop_fulfillment_orders SET
