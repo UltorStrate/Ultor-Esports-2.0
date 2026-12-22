@@ -263,17 +263,19 @@ export async function handleCheckoutApi(request, env) {
       return json({ error: "Der Warenkorbwert ist ungültig." }, 400);
     }
 
-    const mapping = variantId
-      ? await env.DB.prepare(`
-          SELECT printful_sync_variant_id
-          FROM shop_printful_variant_map
-          WHERE shop_variant_id = ?
-        `).bind(variantId).first()
-      : null;
     const fulfillmentType = product.fulfillment_type === "printful" ? "printful" : "manual";
+    const mapping = fulfillmentType === "printful" && variantId
+      ? await env.DB.prepare(`
+          SELECT vm.printful_sync_variant_id
+          FROM shop_printful_variant_map vm
+          INNER JOIN shop_printful_product_map pm
+            ON pm.shop_product_id = ?
+          WHERE vm.shop_variant_id = ?
+        `).bind(product.id, variantId).first()
+      : null;
     if (fulfillmentType === "printful" && !mapping?.printful_sync_variant_id) {
       return json({
-        error: `Die Printful-Zuordnung für „${product.name}“ fehlt. Bitte korrigiere die Produktzuordnung im CMS.`,
+        error: `Die Printful-Produkt- oder Variantenzuordnung für „${product.name}“ fehlt. Bitte korrigiere die Zuordnung im CMS.`,
         code: "PRINTFUL_MAPPING_MISSING"
       }, 409);
     }
