@@ -73,7 +73,14 @@ export async function handleAdminOrdersApi(request, env, auth) {
         o.currency, o.total_cents, o.payment_status,
         o.fulfillment_status, o.order_status, o.tracking_number,
         o.created_at, o.updated_at,
-        (SELECT COUNT(*) FROM shop_order_items i WHERE i.order_id = o.id) AS item_count
+        (SELECT COUNT(*) FROM shop_order_items i WHERE i.order_id = o.id) AS item_count,
+        (SELECT COUNT(*) FROM shop_fulfillment_orders fo
+          WHERE fo.order_id = o.id AND fo.fulfillment_type = 'manual'
+            AND fo.status IN ('awaiting_supplier', 'queued', 'failed')) AS manual_action_count,
+        (SELECT COUNT(*) FROM shop_fulfillment_orders fo
+          WHERE fo.order_id = o.id AND fo.fulfillment_type = 'printful') AS printful_fulfillment_count,
+        (SELECT COUNT(*) FROM shop_fulfillment_orders fo
+          WHERE fo.order_id = o.id) AS split_fulfillment_count
       FROM shop_orders o
       WHERE (? IS NULL OR o.order_status = ?)
         AND (? = '' OR o.order_number LIKE ? OR o.customer_email LIKE ? OR o.customer_name LIKE ?)
