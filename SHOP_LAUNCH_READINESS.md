@@ -5,7 +5,7 @@ This document describes the provider-neutral release boundary. It does not activ
 ## Implemented foundation
 
 - Migrations 0006–0009 cover fulfillment split, product fulfillment mode, unique item assignment and transactional inventory reservation/release.
-- Regression checks cover migration constraints, inventory decrement/restoration, checkout fail-closed guards and fulfillment permission boundaries; JavaScript syntax is checked in CI.
+- Regression checks cover migration constraints, inventory decrement/restoration, checkout fail-closed guards and fulfillment permission boundaries; JavaScript syntax is checked in CI. The full migration chain is also applied to an isolated local D1 database through Wrangler.
 
 - Server-side price and product/variant validation from D1; browser-supplied prices are ignored.
 - One customer order with separate manual and Printful fulfillment child orders.
