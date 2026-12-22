@@ -35,6 +35,7 @@ const PERMISSION_GROUPS = {
   "Shop": [
     ["shop.orders.view", "Bestellungen ansehen"],
     ["shop.orders.manage", "Interne Bestellnotizen verwalten"],
+    ["shop.fulfillment.manage", "Lieferanten- und Fulfillment-Aufträge verwalten"],
     ["shop.view", "Shop ansehen"],
     ["shop.categories.manage", "Kategorien verwalten"],
     ["shop.products.create", "Produkte erstellen"],
