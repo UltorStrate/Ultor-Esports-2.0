@@ -137,7 +137,7 @@ def aggregate_status(statuses):
         WHEN SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) > 0 THEN 'failed'
         WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) = COUNT(*) THEN 'cancelled'
         WHEN COUNT(*) > 0 AND SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) = COUNT(*) THEN 'delivered'
-        WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) = COUNT(*) THEN 'shipped'
+        WHEN COUNT(*) > 0 AND SUM(CASE WHEN status IN ('shipped','delivered','cancelled') THEN 1 ELSE 0 END) = COUNT(*) AND SUM(CASE WHEN status IN ('shipped','delivered') THEN 1 ELSE 0 END) > 0 THEN 'shipped'
         WHEN SUM(CASE WHEN status IN ('in_production','ready_to_ship') THEN 1 ELSE 0 END) > 0 THEN 'in_production'
         WHEN SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) > 0 THEN 'submitted'
         ELSE 'queued'
