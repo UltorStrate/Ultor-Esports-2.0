@@ -1427,15 +1427,15 @@ async function handlePrintfulApi(request, env, current, path, method) {
       ));
     }
 
-    // Alte, verwaiste Variantenzuordnungen entfernen, damit ein erneuter
-    // Import nicht an einer früheren Printful-Variant-ID scheitert.
-    await env.DB.prepare(`
+    // Verwaiste Zuordnungen innerhalb derselben atomaren Import-Batch
+    // bereinigen. Schlägt der Import fehl, bleibt auch die Bereinigung zurück.
+    statements.push(env.DB.prepare(`
       DELETE FROM shop_printful_variant_map
       WHERE NOT EXISTS (
         SELECT 1 FROM shop_product_variants
         WHERE shop_product_variants.id = shop_printful_variant_map.shop_variant_id
       )
-    `).run();
+    `));
 
     const usedSkus = new Set();
     for (let index = 0; index < usableVariants.length; index++) {
