@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS shop_fulfillment_items (
   UNIQUE (fulfillment_order_id, order_item_id)
 );
 
+-- Each customer order item belongs to exactly one fulfillment child order.
+-- The composite UNIQUE above prevents duplicates inside one child; this index
+-- also prevents the same order item from being assigned to both manual and Printful.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shop_fulfillment_items_order_item
+  ON shop_fulfillment_items(order_item_id);
+
 CREATE INDEX IF NOT EXISTS idx_shop_fulfillment_items_order_item
   ON shop_fulfillment_items(order_item_id);
 
